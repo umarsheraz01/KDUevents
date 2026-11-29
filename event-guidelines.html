@@ -5,7 +5,10 @@
 <!--
   =============================================================================
   event-guidelines.html — "EVENT GUIDELINES" PAGE
+  STEP 1 OF 2 of hosting an event ("Host an Event" in every menu opens this page).
   The rules every organizer follows when hosting an event or booking a venue.
+  At the bottom the visitor ticks "I agree" and presses Next, which opens the
+  form (host-event.html, step 2). The form sends visitors back here until they do.
   To change a rule: edit the <li> items inside each "rules-section".
   Styles: css/host-event.css + css/info-pages.css
   =============================================================================
@@ -13,8 +16,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Event Guidelines - KDU Events</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/host-event.css">
-  <link rel="stylesheet" href="css/info-pages.css">
+  <link rel="stylesheet" href="css/host-event.css?v=3">
+  <link rel="stylesheet" href="css/info-pages.css?v=2">
   <link rel="stylesheet" href="css/light-theme.css">
 </head>
 <body>
@@ -32,10 +35,11 @@
         <a href="index.html#upcoming">Upcoming</a>
         <a href="past-events.html">Past events</a>
         <a href="index.html#about">About us</a>
+        <a href="campus-societies.html">Campus Societies</a>
       </nav>
 
       <div class="nav-actions">
-        <a href="host-event.html" class="btn-register-header">Host Event &rarr;</a>
+        <a href="event-guidelines.html" class="btn-register-header">Host an Event &rarr;</a>
       </div>
     </div>
   </header>
@@ -44,13 +48,14 @@
   <section class="host-hero">
     <span class="badge-tag">Event Rules</span>
     <h1 class="hero-title">Host <span class="text-red">Safe</span> &amp; Successful Events</h1>
-    <p class="hero-subtitle">Please read these guidelines before you submit an event proposal or book a campus venue.</p>
+    <p class="hero-subtitle">Step 1 of 2: read these guidelines, then press <strong>Next</strong> at the bottom to fill in the Host an Event form.</p>
   </section>
 
   <main class="info-container">
     <div class="info-card">
 
       <div class="form-header">
+        <span class="step-badge">Step 1 of 2 &middot; Read the guidelines</span>
         <h2>Event Guidelines &amp; Rules</h2>
         <p>These rules apply to every student, society, and department event hosted through KDU Events.</p>
       </div>
@@ -114,12 +119,14 @@
         </ul>
       </section>
 
-      <!-- Call to action -->
-      <div class="cta-strip">
-        <p>Read the rules? You're ready to plan your event.</p>
+      <!-- Agree + Next: opens the Host an Event form (step 2) -->
+      <div class="cta-strip guidelines-agree">
+        <label class="agree-check">
+          <input type="checkbox" id="agreeGuidelines">
+          <span>I have read the event guidelines and agree to follow them.</span>
+        </label>
         <div class="cta-buttons">
-          <a href="venue.html" class="btn-outline">Book a Venue</a>
-          <a href="host-event.html" class="btn-register-header">Host an Event &rarr;</a>
+          <button type="button" id="guidelinesNext" class="btn-register-header btn-next" disabled>Next &rarr;</button>
         </div>
       </div>
 
@@ -148,12 +155,10 @@
       </div>
 
       <div class="footer-column">
-        <h3>Services</h3>
+        <h3>Get Involved</h3>
         <ul>
-          <li><a href="host-event.html">Host an Event</a></li>
-          <li><a href="venue.html">Book a Venue</a></li>
+          <li><a href="event-guidelines.html">Host an Event</a></li>
           <li><a href="campus-societies.html">Campus Societies</a></li>
-          <li><a href="event-guidelines.html">Event Guidelines</a></li>
         </ul>
       </div>
 
@@ -171,5 +176,23 @@
       <p>&copy; 2026 KDU Events. All rights reserved.</p>
     </div>
   </footer>
+
+  <script>
+    // Next is enabled once "I agree" is ticked. The agreement is remembered for
+    // this browser tab, so host-event.html knows the guidelines were read.
+    (function () {
+      const agree = document.getElementById('agreeGuidelines');
+      const next = document.getElementById('guidelinesNext');
+      const KEY = 'kduGuidelinesAccepted';
+      try { agree.checked = sessionStorage.getItem(KEY) === '1'; } catch (e) {}
+      next.disabled = !agree.checked;
+      agree.addEventListener('change', () => { next.disabled = !agree.checked; });
+      next.addEventListener('click', () => {
+        if (!agree.checked) return;
+        try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+        window.location.href = 'host-event.html';
+      });
+    })();
+  </script>
 </body>
 </html>

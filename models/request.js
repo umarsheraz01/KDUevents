@@ -1,7 +1,8 @@
 // =============================================================================
 // models/request.js — A "HOST AN EVENT" OR "BOOK A VENUE" REQUEST
 // -----------------------------------------------------------------------------
-// Saved when someone submits host-event.html or venue.html (see
+// Saved when someone submits host-event.html ("Host an event" or "Book a
+// venue only"; see
 // routes/requests.js). The admin is emailed the details and replies directly.
 // =============================================================================
 const mongoose = require('mongoose');

@@ -189,6 +189,36 @@
 
 .btn-outline:hover { border-color: #ffffff; }
 
+/* ---------- "I agree" + Next at the end of event-guidelines.html ---------- */
+.agree-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 560px;
+  color: var(--text-white);
+  font-weight: 600;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.agree-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--primary-red);
+  cursor: pointer;
+}
+
+.btn-next {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.btn-next:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* ---------- Event archive (Past Events) ---------- */
 .archive-list { display: flex; flex-direction: column; gap: 20px; }
 

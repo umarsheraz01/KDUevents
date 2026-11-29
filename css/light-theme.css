@@ -1,6 +1,6 @@
 /* =============================================================================
-   css/light-theme.css — WHITE BODY FOR THE 4 SERVICES PAGES
-   Used by: host-event.html · venue.html · campus-societies.html · event-guidelines.html
+   css/light-theme.css — WHITE BODY FOR THE HOST AN EVENT, SOCIETIES & ARCHIVE PAGES
+   Used by: host-event.html · campus-societies.html · event-guidelines.html · past-events.html
    Loaded LAST so it overrides the dark page styles.
    The navy header and footer stay as they are; only the page body turns white.
    ============================================================================= */

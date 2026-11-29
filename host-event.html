@@ -4,7 +4,10 @@
   <meta charset="UTF-8">
 <!--
   =============================================================================
-  host-event.html — "HOST AN EVENT" PAGE
+  host-event.html — "HOST AN EVENT" PAGE (step 2 of 2; also replaces "Book a venue")
+  Step 1 is event-guidelines.html: visitors who haven't agreed to the
+  guidelines in this tab are sent there first (script below).
+  "What do you need?" picks a public event or a venue booking only.
   The form is sent by js/requests.js to the server (routes/requests.js),
   which emails it to admin@kduevents.co.kr.
   Styles: css/host-event.css
@@ -12,8 +15,12 @@
 -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Host an Event - KDU Events</title>
+  <script>
+    // Step 1 first: read and agree to the event guidelines (event-guidelines.html)
+    try { if (sessionStorage.getItem('kduGuidelinesAccepted') !== '1') location.replace('event-guidelines.html'); } catch (e) {}
+  </script>
    <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-    <link rel="stylesheet" href="css/host-event.css?v=2">
+    <link rel="stylesheet" href="css/host-event.css?v=3">
     <link rel="stylesheet" href="css/light-theme.css">
 </head>
 <body>
@@ -31,10 +38,11 @@
         <a href="index.html#upcoming">Upcoming</a>
         <a href="past-events.html">Past events</a>
         <a href="index.html#about">About us</a>
+        <a href="campus-societies.html">Campus Societies</a>
       </nav>
 
       <div class="nav-actions">
-        <a href="host-event.html" class="btn-register-header">Host Event &rarr;</a>
+        <a href="event-guidelines.html" class="btn-register-header">Host an Event &rarr;</a>
       </div>
     </div>
   </header>
@@ -43,7 +51,7 @@
   <section class="host-hero">
     <span class="badge-tag">Campus Initiatives</span>
     <h1 class="hero-title">Bring Your <span class="text-red">Vision</span> To Campus</h1>
-    <p class="hero-subtitle">Organize student events, workshops, cultural summits, or society meetups across Kyungdong University.</p>
+    <p class="hero-subtitle">Host a student event, workshop, cultural summit or society meetup, or simply book a campus venue, all with one form.</p>
   </section>
 
   <!-- Form Container -->
@@ -51,13 +59,36 @@
     <form class="host-card-form" id="hostEventForm" data-endpoint="host-event" novalidate>
       
       <div class="form-header">
-        <h2>Event Proposal Application</h2>
-        <p>Fill out event details for administration review and room allocation.</p>
+        <span class="step-badge">Step 2 of 2 &middot; Your details</span>
+        <h2>Host an Event / Book a Venue</h2>
+        <p>Fill out the details for administration review and room allocation.</p>
+        <a href="event-guidelines.html" class="back-link">&larr; Back to the event guidelines</a>
+      </div>
+
+      <!-- What do you need? (sent as "requestType") -->
+      <div class="form-section">
+        <h3 class="section-title"><span class="num-badge">1</span> What do you need?</h3>
+        <div class="logistics-grid">
+          <label class="toggle-card">
+            <input type="radio" name="requestType" value="Host an event" checked>
+            <div>
+              <span class="toggle-title">Host an event</span>
+              <span class="toggle-desc">A public event listed on KDU Events, so students can register (we also book the venue)</span>
+            </div>
+          </label>
+          <label class="toggle-card">
+            <input type="radio" name="requestType" value="Book a venue only">
+            <div>
+              <span class="toggle-title">Book a venue only</span>
+              <span class="toggle-desc">Just reserve a room for a meeting, rehearsal or private session (not listed publicly)</span>
+            </div>
+          </label>
+        </div>
       </div>
 
       <!-- Section 1 -->
       <div class="form-section">
-        <h3 class="section-title"><span class="num-badge">1</span> Basic Information</h3>
+        <h3 class="section-title"><span class="num-badge">2</span> Basic Information</h3>
         
         <div class="form-grid">
           <div class="form-group">
@@ -81,7 +112,7 @@
           </div>
 
           <div class="form-group full-width">
-            <label for="eventTitle">Event Title *</label>
+            <label for="eventTitle">Event / Booking Title *</label>
             <input type="text" id="eventTitle" name="title" placeholder="e.g. Future Forward: Tech & Innovation Summit" required>
           </div>
 
@@ -117,7 +148,7 @@
 
       <!-- Section 2 -->
       <div class="form-section">
-        <h3 class="section-title"><span class="num-badge">2</span> Date, Venue & Capacity</h3>
+        <h3 class="section-title"><span class="num-badge">3</span> Date, Venue & Capacity</h3>
 
         <div class="form-grid">
           <div class="form-group">
@@ -131,12 +162,18 @@
           </div>
 
           <div class="form-group">
+            <label for="eventEndTime">End Time</label>
+            <input type="time" id="eventEndTime" name="endTime">
+          </div>
+
+          <div class="form-group">
             <label for="venueSelect">Venue Request *</label>
             <select id="venueSelect" name="venue" required>
               <option value="" disabled selected>Select Preferred Venue</option>
-              <option value="Innovation Hall (Main Campus)">Innovation Hall (Main Campus)</option>
-              <option value="The Atrium Auditorium">The Atrium Auditorium</option>
-              <option value="Student Commons Center">Student Commons Center</option>
+              <option value="Innovation Hall Auditorium (350 seats)">Innovation Hall Auditorium (350 seats)</option>
+              <option value="The Atrium Multi-Purpose Hall (150 capacity)">The Atrium Multi-Purpose Hall (150 capacity)</option>
+              <option value="Student Commons Outdoor Stage (500+ capacity)">Student Commons Outdoor Stage (500+ capacity)</option>
+              <option value="Building A Conference Room (50 seats)">Building A Conference Room (50 seats)</option>
             </select>
           </div>
 
@@ -149,7 +186,7 @@
 
       <!-- Section 3 -->
       <div class="form-section">
-        <h3 class="section-title"><span class="num-badge">3</span> Equipment & Logistics</h3>
+        <h3 class="section-title"><span class="num-badge">4</span> Equipment & Logistics</h3>
 
         <div class="logistics-grid">
           <label class="toggle-card">
@@ -189,7 +226,7 @@
       <!-- Submit Action -->
       <div class="form-actions">
         <p class="form-status" role="status" aria-live="polite"></p>
-        <button type="submit" class="btn-submit-proposal">Submit Event Proposal &rarr;</button>
+        <button type="submit" class="btn-submit-proposal">Submit Request &rarr;</button>
       </div>
 
     </form>
@@ -217,12 +254,10 @@
       </div>
 
       <div class="footer-column">
-        <h3>Services</h3>
+        <h3>Get Involved</h3>
         <ul>
-          <li><a href="host-event.html">Host an Event</a></li>
-          <li><a href="venue.html">Book a Venue</a></li>
+          <li><a href="event-guidelines.html">Host an Event</a></li>
           <li><a href="campus-societies.html">Campus Societies</a></li>
-          <li><a href="event-guidelines.html">Event Guidelines</a></li>
         </ul>
       </div>
 
@@ -242,6 +277,6 @@
   </footer>
 
   <script src="js/config.js"></script>
-  <script src="js/requests.js?v=3"></script>
+  <script src="js/requests.js?v=4"></script>
 </body>
 </html>

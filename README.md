@@ -38,13 +38,12 @@ Event Management/
 ├── student-portal.html     The student portal (after signing in)          — title "KDU Events Portal"
 ├── admin-portal.html       The admin portal (after signing in)            — title "KDU Events Portal"
 ├── portal.html             Old address: forwards to login / the portal
-├── venue.html              "Book a venue" form → emailed to admin@kduevents.co.kr
-├── host-event.html         "Host an event" form → emailed to admin@kduevents.co.kr
+├── venue.html              old "Book a venue" address → forwards to Host an Event
+├── host-event.html         "Host an event / book a venue" form (after the guidelines) → emailed to admin@kduevents.co.kr
 │
 ├── css/                    One stylesheet per page
 │   ├── style.css             → index.html
 │   ├── portal.css            → login, signup, student-portal, admin-portal
-│   ├── venue.css             → venue.html
 │   └── host-event.css        → host-event.html
 │
 ├── js/                     Website JavaScript (runs in the browser)

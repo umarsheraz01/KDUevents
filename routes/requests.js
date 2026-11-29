@@ -1,8 +1,10 @@
 // =============================================================================
 // routes/requests.js — "HOST AN EVENT" AND "BOOK A VENUE" FORMS
 // -----------------------------------------------------------------------------
-// POST /api/requests/host-event      (form on host-event.html)
-// POST /api/requests/venue-booking   (form on venue.html)
+// POST /api/requests/host-event      (form on host-event.html: hosting an event
+//                                     OR booking a venue only, see "requestType")
+// POST /api/requests/venue-booking   (old venue.html form; venue.html now
+//                                     forwards to host-event.html, kept for old pages)
 //   1. checks the required fields
 //   2. saves the request in MongoDB (if the database is online)
 //   3. emails every detail to the admin (REQUESTS_EMAIL, default
@@ -102,7 +104,10 @@ router.post('/host-event', async (req, res) => {
   try {
     const b = req.body || {};
     const contact = readContact(b);
+    // "Host an event" (public event) or "Book a venue only"
+    const venueOnly = cleanText(b.requestType, 40) === 'Book a venue only';
     const d = {
+      requestType: venueOnly ? 'Book a venue only' : 'Host an event',
       title: cleanText(b.title, 150),
       // One or more ticked categories (a list), or a single value from an older page
       category: (Array.isArray(b.category) ? b.category : [b.category]).map(v => cleanText(v, 60)).filter(Boolean).slice(0, 10).join(', '),
@@ -110,6 +115,7 @@ router.post('/host-event', async (req, res) => {
       description: cleanText(b.description, 3000),
       date: cleanText(b.date, 20),
       time: cleanText(b.time, 10),
+      endTime: cleanText(b.endTime, 10),
       venue: cleanText(b.venue, 100),
       attendees: cleanText(b.attendees, 10),
       logistics: (Array.isArray(b.logistics) ? b.logistics : []).map(v => cleanText(v, 60)).filter(Boolean).slice(0, 10)
@@ -124,13 +130,17 @@ router.post('/host-event', async (req, res) => {
     if (err) return res.status(400).json({ message: err });
     if (!guard(req, res)) return;
 
-    await saveAndEmail('host-event', contact, d, `New event proposal: ${d.title}`, [
+    const subject = venueOnly ? `New venue booking: ${d.venue} on ${d.date}` : `New event proposal: ${d.title}`;
+    await saveAndEmail(venueOnly ? 'venue-booking' : 'host-event', contact, d, subject, [
+      ['Request', d.requestType],
       ['Organizer', contact.name], ['Email', contact.email], ['Phone', contact.phone], ['Student ID', contact.studentId],
-      ['Event title', d.title], ['Category', d.category], ['Target audience', d.audience],
-      ['Date', d.date], ['Start time', d.time], ['Venue', d.venue], ['Expected attendees', d.attendees],
+      ['Title', d.title], ['Category', d.category], ['Target audience', d.audience],
+      ['Date', d.date], ['Start time', d.time], ['End time', d.endTime || 'Not given'], ['Venue', d.venue], ['Expected attendees', d.attendees],
       ['Equipment & logistics', d.logistics.join(', ') || 'None'], ['Description', d.description]
     ]);
-    res.json({ message: 'Thank you! Your event proposal was sent. The KDU Events team will reply to your email soon.' });
+    res.json({ message: venueOnly
+      ? 'Thank you! Your venue request was sent. The KDU Events team will reply to your email soon.'
+      : 'Thank you! Your event proposal was sent. The KDU Events team will reply to your email soon.' });
   } catch (e) {
     console.error('Host event request error:', e);
     res.status(500).json({ message: 'Could not send your request. Please try again or email admin@kduevents.co.kr.' });

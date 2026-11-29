@@ -1,17 +1,20 @@
 // =============================================================================
 // js/requests.js — SENDS THE "HOST AN EVENT" AND "BOOK A VENUE" FORMS
 // -----------------------------------------------------------------------------
-// Used by host-event.html and venue.html. Any <form data-endpoint="..."> is
+// Used by host-event.html (which also covers venue bookings). Any <form data-endpoint="..."> is
 // posted as JSON to  KDU_API_BASE + /requests/<endpoint>  (routes/requests.js),
 // which emails the details to admin@kduevents.co.kr.
-// Checkboxes that share a name (e.g. "logistics") are sent as a list.
+// Checkboxes that share a name (e.g. "logistics") are sent as a list;
+// radio buttons send only the one that is picked (e.g. "requestType").
 // A <fieldset data-required-group="message"> needs at least one ticked box.
 // =============================================================================
 (function () {
   function formToJson(form) {
     const data = {};
     form.querySelectorAll('input[name], select[name], textarea[name]').forEach(el => {
-      if (el.type === 'checkbox') {
+      if (el.type === 'radio') {
+        if (el.checked) data[el.name] = el.value;
+      } else if (el.type === 'checkbox') {
         if (!Array.isArray(data[el.name])) data[el.name] = [];
         if (el.checked) data[el.name].push(el.value);
       } else {

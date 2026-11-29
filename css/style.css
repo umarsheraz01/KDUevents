@@ -141,6 +141,18 @@ nav ul li a.active {
     color: #fb1919;
 }
 
+/* "Host an Event" in the menu: an outlined pill (opens the event guidelines first) */
+nav ul li a.nav-host-btn {
+    border: 1.5px solid #fb1919;
+    border-radius: 999px;
+    padding: 7px 16px;
+    color: #ffffff;
+}
+nav ul li a.nav-host-btn:hover {
+    background: #fb1919;
+    color: #ffffff;
+}
+
 
 .nav-dropdown {
     position: relative;
@@ -1615,6 +1627,12 @@ nav ul li a.active {
         width: 100%;
         padding: 8px 0;
         text-decoration: none;
+    }
+
+    header nav ul li a.nav-host-btn {
+        display: inline-block;
+        width: auto;
+        padding: 8px 18px;
     }
 
     /* In the phone menu the Services list opens inside the menu, under the button */
