@@ -67,6 +67,13 @@ function activityItemHtml(a) {
     </div>`;
 }
 
+// Admin lists show the most recently ADDED event first (a new event appears at the top).
+// Students and the homepage keep "soonest event first".
+function newestAddedFirst(list) {
+  const added = (e) => new Date(e.createdAt || 0).getTime() || 0;
+  return list.slice().sort((a, b) => added(b) - added(a));
+}
+
 function renderAdminOverview() {
   const s = adminData.summary;
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
@@ -86,7 +93,7 @@ function renderAdminOverview() {
 
   const cap = document.getElementById("adminCapacityList");
   if (cap) {
-    cap.innerHTML = eventsData.length ? eventsData.map(evt => {
+    cap.innerHTML = eventsData.length ? newestAddedFirst(eventsData).map(evt => {
       const taken = Number(evt.registeredCount) || 0;
       const total = Number(evt.seats) || 0;
       const pct = total ? Math.min(100, Math.round((taken / total) * 100)) : 0;
@@ -115,7 +122,7 @@ function renderAdminEvents() {
     }
   }
 
-  const list = eventsData.filter(e => e !== featured);
+  const list = newestAddedFirst(eventsData.filter(e => e !== featured));
   const container = document.getElementById("adminEventsList");
   const count = document.getElementById("adminEventsCount");
   if (count) count.textContent = `(${list.length})`;
