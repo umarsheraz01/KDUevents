@@ -264,8 +264,8 @@
           <input type="email" id="erEmail" readonly class="input-readonly">
         </div>
         <div class="form-group">
-          <label for="erPhone">Phone number</label>
-          <input type="tel" id="erPhone" maxlength="25" required placeholder="010-1234-5678" autocomplete="tel">
+          <label for="erPhone">Phone number <span class="optional">(digits only, up to 11)</span></label>
+          <input type="tel" id="erPhone" maxlength="11" inputmode="numeric" pattern="[0-9]{7,11}" required placeholder="01012345678" autocomplete="tel" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 11)">
         </div>
         <div class="form-group span-2">
           <label for="erNote">Note for the organizer <span class="optional">(optional)</span></label>
@@ -292,6 +292,6 @@
   <script src="js/portal/core.js?v=2"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=4"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=2"></script>  <!-- sidebar, tabs, card buttons -->
-   <script src="js/portal/student.js?v=4"></script>     <!-- student portal + registration form -->
+   <script src="js/portal/student.js?v=5"></script>     <!-- student portal + registration form -->
 </body>
 </html>

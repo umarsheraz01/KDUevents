@@ -38,8 +38,28 @@ function renderList(containerId, items, emptyText, extraButtonFn) {
   container.innerHTML = items.map(evt => eventCardHtml(evt, extraButtonFn ? extraButtonFn(evt) : '')).join('');
 }
 
-// RENDER DISCOVER GRID
+// UPCOMING = the event hasn't started yet. Once its start time passes it moves to
+// the past (the server uses the same rule for the archive and for registration).
+function isUpcoming(evt) {
+  const t = new Date(evt.startsAt || evt.date).getTime();
+  return !(t <= Date.now());
+}
+
+// While the portal is open, events that have just started drop out of the lists
+// (checked every 30 seconds, no server call)
+let upcomingIds = '';
+setInterval(() => {
+  if (typeof eventsData === 'undefined' || !document.getElementById("discoverGrid")) return;
+  const ids = eventsData.filter(isUpcoming).map(eventId).join(',');
+  if (ids === upcomingIds) return;
+  upcomingIds = ids;
+  applyDiscoverFilters();
+  if (activeUser) renderUserLists();
+}, 30 * 1000);
+
+// RENDER DISCOVER GRID (only events that haven't started yet)
 function renderDiscoverGrid(items) {
+  items = items.filter(isUpcoming);
   const countLabel = document.getElementById("eventsFoundLabel");
   if (countLabel) countLabel.innerText = `${items.length} event${items.length === 1 ? '' : 's'} found`;
   renderList("discoverGrid", items, "No events match your search.");
@@ -72,8 +92,8 @@ function seatsLeft(evt) {
 
 // OVERVIEW / MY EVENTS / PASSES / SAVED
 function renderUserLists() {
-  const registered = eventsData.filter(e => userState.registered.includes(eventId(e)));
-  const saved = eventsData.filter(e => userState.saved.includes(eventId(e)));
+  const registered = eventsData.filter(e => isUpcoming(e) && userState.registered.includes(eventId(e)));
+  const saved = eventsData.filter(e => isUpcoming(e) && userState.saved.includes(eventId(e)));
 
   const regCount = document.getElementById("statRegisteredCount");
   const savedCount = document.getElementById("statSavedCount");
@@ -172,7 +192,8 @@ function openRegisterForm(evt) {
   document.getElementById("erStudentId").value = activeUser.studentId || '';
   document.getElementById("erDept").value = activeUser.dept || '';
   document.getElementById("erEmail").value = activeUser.email || '';
-  document.getElementById("erPhone").value = activeUser.phone || '';
+  // Saved numbers may have dashes (e.g. 010-1234-5678): keep the digits only
+  document.getElementById("erPhone").value = String(activeUser.phone || '').replace(/\D/g, '').slice(0, 11);
   document.getElementById("eventDetailModal").classList.add("hidden");
   document.getElementById("registerFormModal").classList.remove("hidden");
   refreshIcons();
@@ -201,7 +222,7 @@ async function handleEventRegistration(e) {
   if (!body.name) return showErr("Please enter your full name.");
   if (!body.studentId) return showErr("Please enter your student ID.");
   if (!body.dept) return showErr("Please choose your department.");
-  if (!/^[+()\d][\d\s()+-]{6,19}$/.test(body.phone)) return showErr("Please enter a valid phone number.");
+  if (!/^\d{7,11}$/.test(body.phone)) return showErr("Please enter a valid phone number (digits only, up to 11).");
   if (!body.agree) return showErr("Please confirm that you will attend.");
 
   const id = activeSelectedEventId;

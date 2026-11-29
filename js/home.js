@@ -139,16 +139,30 @@ document.addEventListener('DOMContentLoaded', () => {
 // The events the admin manages in the portal are the source of truth: when the
 // server answers, its upcoming events REPLACE the cards written in index.html.
 // The hand-written cards are only a fallback for when the server can't be reached.
+//
+// An event counts as "past" as soon as its start date & time has passed
+// (the same rule the server uses for the archive and for closing registration).
+// While the page stays open, a card is removed the moment its event starts and
+// "Previously on campus" is refreshed; the list is also re-checked every
+// 2 minutes so events the admin adds or edits show up without a reload.
 // =============================================================================
-document.addEventListener('DOMContentLoaded', async () => {
+const KDU_HOME = {
+  esc: (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+  origin: () => (window.KDU_API_BASE || '').replace(/\/api\/?$/, ''),
+  // When an event starts (ms), from startsAt or the older "date" text
+  startTime: (e) => new Date(e.startsAt || e.date).getTime(),
+  // Called when an event moves to the past (set by section 8 on the homepage)
+  onEventEnded: null
+};
+
+document.addEventListener('DOMContentLoaded', () => {
   const grid = document.getElementById('homeEventsGrid');
   if (!grid || !window.KDU_API_BASE) return;
+  const esc = KDU_HOME.esc;
+  const time = KDU_HOME.startTime;
 
-  // Small helpers
-  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const origin = window.KDU_API_BASE.replace(/\/api\/?$/, '');
   // Uploaded banners are stored on the server as "/api/images/<id>"
-  const imageUrl = (src) => !src ? 'assets/WhatsApp Image 2026-10-12 at 11.01.35.jpeg' : (String(src).startsWith('/api/images/') ? origin + src : src);
+  const imageUrl = (src) => !src ? 'assets/WhatsApp Image 2026-10-12 at 11.01.35.jpeg' : (String(src).startsWith('/api/images/') ? KDU_HOME.origin() + src : src);
   // Category name -> filter tab key (data-filter="…").
   // An event can have several categories separated by commas, e.g. "Technology, Academic":
   // it then gets several keys ("technology academic") and shows under each tab.
@@ -157,8 +171,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const categoryKey = (c) => (categoryList(c).length ? categoryList(c) : ['other']).map(oneKey).join(' ');
 
   const done = () => { grid.dataset.loaded = '1'; filterEventCards(); };
+  let shownFromServer = false; // false while the hand-written fallback cards are showing
+  let lastSignature = '';
 
-  // Server unreachable: keep the hand-written cards (events.html copies them from index.html)
+  // Server unreachable on first load: keep the hand-written cards (events.html copies them from index.html)
   async function showFallbackCards() {
     if (grid.dataset.importFrom) {
       try {
@@ -170,26 +186,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     done();
   }
 
-  let events;
-  try {
-    const res = await fetch(`${window.KDU_API_BASE}/events`);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    events = await res.json();
-    if (!Array.isArray(events)) throw new Error('Bad response');
-  } catch (err) {
-    return showFallbackCards();
-  }
-
-  // Only events that haven't happened yet (past ones are in the archive), soonest first.
-  // The homepage shows 3 of them; "See all events" opens events.html with the rest.
-  const now = Date.now();
-  const time = (e) => new Date(e.startsAt || e.date).getTime();
-  events = events.filter(e => !(time(e) < now)).sort((a, b) => (time(a) || 0) - (time(b) || 0));
-
-  // Show exactly what the admin has published (replaces the hand-written cards)
-  grid.innerHTML = '';
   // One card per event (same design as the cards written in index.html)
-  grid.insertAdjacentHTML('beforeend', events.map(e => {
+  function cardHtml(e) {
     const d = new Date(e.startsAt || e.date);
     const valid = !isNaN(d.getTime());
     const day = valid ? String(d.getDate()).padStart(2, '0') : '--';
@@ -200,7 +198,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const clock = valid ? hm(d) + (end && !isNaN(end.getTime()) ? ' — ' + hm(end) : '') : esc(e.date);
     const left = Math.max(0, (Number(e.seats) || 0) - (Number(e.registeredCount) || 0));
     return `
-      <div class="event-card" data-category="${esc(categoryKey(e.category))}">
+      <div class="event-card" data-category="${esc(categoryKey(e.category))}" data-starts="${valid ? d.getTime() : ''}">
           <div class="event-card-img-container">
               <img src="${esc(imageUrl(e.image))}" alt="${esc(e.title)}" loading="lazy">
               <div class="date-badge"><span class="day">${day}</span><span class="month">${esc(month)}</span></div>
@@ -219,10 +217,60 @@ document.addEventListener('DOMContentLoaded', async () => {
               </div>
           </div>
       </div>`;
-  }).join(''));
+  }
 
-  // Re-apply the selected filter tab (and the 3-card limit) to the new cards
-  done();
+  // Loads the events from the server and shows the upcoming ones
+  async function loadUpcoming() {
+    let events;
+    try {
+      const res = await fetch(`${window.KDU_API_BASE}/events`);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      events = await res.json();
+      if (!Array.isArray(events)) throw new Error('Bad response');
+    } catch (err) {
+      // First load: show the fallback cards. Later refreshes: keep what is on screen.
+      if (!shownFromServer && !grid.dataset.loaded) showFallbackCards();
+      return;
+    }
+
+    // Only events that haven't started yet (past ones are in the archive), soonest first.
+    // The homepage shows 3 of them; "See all events" opens events.html with the rest.
+    const now = Date.now();
+    events = events.filter(e => !(time(e) <= now)).sort((a, b) => (time(a) || 0) - (time(b) || 0));
+
+    // Redraw only when something changed (avoids the images flickering)
+    const signature = JSON.stringify(events);
+    if (shownFromServer && signature === lastSignature) return;
+    lastSignature = signature;
+    shownFromServer = true;
+
+    // Show exactly what the admin has published (replaces the hand-written cards)
+    grid.innerHTML = events.map(cardHtml).join('');
+    done(); // re-apply the selected filter tab (and the 3-card limit)
+  }
+
+  // Removes cards whose event has started, so they move to the past straight away
+  function removeStartedEvents() {
+    if (!shownFromServer) return;
+    const now = Date.now();
+    let removed = 0;
+    grid.querySelectorAll('.event-card[data-starts]').forEach(card => {
+      const starts = Number(card.dataset.starts);
+      if (starts && starts <= now) { card.remove(); removed++; }
+    });
+    if (!removed) return;
+    lastSignature = ''; // next refresh redraws from the server
+    filterEventCards();  // the next upcoming event fills the free slot
+    if (typeof KDU_HOME.onEventEnded === 'function') KDU_HOME.onEventEnded();
+  }
+
+  loadUpcoming();
+  setInterval(removeStartedEvents, 10 * 1000);  // every 10 seconds (no server call)
+  setInterval(loadUpcoming, 2 * 60 * 1000);     // every 2 minutes (picks up admin changes)
+  // Coming back to the tab: check straight away
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { removeStartedEvents(); loadUpcoming(); }
+  });
 });
 
 
@@ -443,25 +491,30 @@ document.addEventListener('click', (e) => {
 // Shows the 3 newest past events from the database (GET /api/events/past?limit=3).
 // "View archive" opens past-events.html, which shows all of them.
 // If the server can't be reached, the cards written in index.html stay.
+// Refreshed when an upcoming event starts (section 3) and every 2 minutes.
 // =============================================================================
-document.addEventListener('DOMContentLoaded', async () => {
+document.addEventListener('DOMContentLoaded', () => {
   const grid = document.getElementById('homeArchiveGrid');
   if (!grid || !window.KDU_API_BASE) return;
-  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const origin = window.KDU_API_BASE.replace(/\/api\/?$/, '');
-  const imageUrl = (src) => !src ? 'assets/logo.svg' : (String(src).startsWith('/api/images/') ? origin + src : src);
+  const esc = KDU_HOME.esc;
+  const imageUrl = (src) => !src ? 'assets/logo.svg' : (String(src).startsWith('/api/images/') ? KDU_HOME.origin() + src : src);
+  let lastSignature = '';
 
-  try {
-    const res = await fetch(`${window.KDU_API_BASE}/events/past?limit=3`);
-    if (!res.ok) return;
-    const events = await res.json();
-    if (!Array.isArray(events) || !events.length) return;
+  async function loadArchive() {
+    try {
+      const res = await fetch(`${window.KDU_API_BASE}/events/past?limit=3`);
+      if (!res.ok) return;
+      const events = await res.json();
+      if (!Array.isArray(events) || !events.length) return;
+      const signature = JSON.stringify(events);
+      if (signature === lastSignature) return; // nothing changed
+      lastSignature = signature;
 
-    grid.innerHTML = events.map(e => {
-      const d = new Date(e.startsAt || e.date);
-      const when = isNaN(d.getTime()) ? esc(e.date) : d.toLocaleDateString('en-US', { month: 'long', day: '2-digit' });
-      const people = Number(e.attendees) || Number(e.registeredCount) || 0;
-      return `
+      grid.innerHTML = events.map(e => {
+        const d = new Date(e.startsAt || e.date);
+        const when = isNaN(d.getTime()) ? esc(e.date) : d.toLocaleDateString('en-US', { month: 'long', day: '2-digit' });
+        const people = Number(e.attendees) || Number(e.registeredCount) || 0;
+        return `
             <a class="archive-card" href="past-events.html" style="text-decoration:none">
                 <div class="archive-img">
                     <img src="${esc(imageUrl(e.image))}" alt="${esc(e.title)}" loading="lazy">
@@ -469,8 +522,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <h3 class="archive-title">${esc(e.title)}</h3>
                 <p class="archive-meta">${when}${people ? ` &bull; ${people} attendees` : ''}</p>
             </a>`;
-    }).join('');
-  } catch (err) {
-    // Server unreachable: the hand-written cards stay
+      }).join('');
+    } catch (err) {
+      // Server unreachable: the cards on screen stay
+    }
   }
+
+  KDU_HOME.onEventEnded = loadArchive;
+  loadArchive();
+  setInterval(loadArchive, 2 * 60 * 1000);
 });
