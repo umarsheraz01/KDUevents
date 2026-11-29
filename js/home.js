@@ -3,7 +3,7 @@
 // -----------------------------------------------------------------------------
 // 1. Hero video slider           (the full-screen videos at the top)
 // 2. Event category filter       (All / Technology / Arts & Culture / …)
-// 3. Upcoming events             (cards loaded live from the database)
+// 3. Upcoming events             (the admin's events, loaded live from the database)
 // 4. Newsletter sign-up          (email box + "subscribed" pop-up)
 // 5. "Coming soon" links         (menu links for pages that don't exist yet)
 // 6. Mobile menu button          (☰ / ✕ on phones)
@@ -136,8 +136,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // =============================================================================
 // 3. UPCOMING EVENTS FROM THE DATABASE
-// The cards written in index.html are always shown (change their text/images
-// there). Events the admin adds in the portal are shown after them.
+// The events the admin manages in the portal are the source of truth: when the
+// server answers, its upcoming events REPLACE the cards written in index.html.
+// The hand-written cards are only a fallback for when the server can't be reached.
 // =============================================================================
 document.addEventListener('DOMContentLoaded', async () => {
   const grid = document.getElementById('homeEventsGrid');
@@ -155,77 +156,73 @@ document.addEventListener('DOMContentLoaded', async () => {
   const categoryList = (c) => String(c || '').split(',').map(x => x.trim()).filter(Boolean);
   const categoryKey = (c) => (categoryList(c).length ? categoryList(c) : ['other']).map(oneKey).join(' ');
 
-  // events.html: copy the hand-written cards from index.html first,
-  // so they only need to be edited in one place
-  if (grid.dataset.importFrom) {
-    try {
-      const html = await (await fetch(grid.dataset.importFrom)).text();
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      doc.querySelectorAll('#homeEventsGrid .event-card').forEach(card => grid.appendChild(document.importNode(card, true)));
-    } catch (err) { /* homepage could not be read */ }
-    grid.dataset.loaded = '1';
-    filterEventCards();
+  const done = () => { grid.dataset.loaded = '1'; filterEventCards(); };
+
+  // Server unreachable: keep the hand-written cards (events.html copies them from index.html)
+  async function showFallbackCards() {
+    if (grid.dataset.importFrom) {
+      try {
+        const html = await (await fetch(grid.dataset.importFrom)).text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        doc.querySelectorAll('#homeEventsGrid .event-card').forEach(card => grid.appendChild(document.importNode(card, true)));
+      } catch (err) { /* homepage could not be read */ }
+    }
+    done();
   }
 
+  let events;
   try {
     const res = await fetch(`${window.KDU_API_BASE}/events`);
-    if (!res.ok) return;
-    let events = await res.json();
-    if (!Array.isArray(events) || !events.length) return;
-
-    // Only events that haven't happened yet (past ones are in the archive), soonest first.
-    // The homepage shows 3 of them; "See all events" opens events.html with the rest.
-    const now = Date.now();
-    const time = (e) => new Date(e.startsAt || e.date).getTime();
-    events = events.filter(e => !(time(e) < now)).sort((a, b) => (time(a) || 0) - (time(b) || 0));
-
-    // The cards written by hand in index.html always stay (edit them there).
-    // Events from the database are added AFTER them, skipping any whose title
-    // already matches a hand-written card so nothing shows twice.
-    const htmlTitles = new Set(
-      [...grid.querySelectorAll('.card-title')].map(t => t.textContent.trim().toLowerCase())
-    );
-    events = events.filter(e => !htmlTitles.has(String(e.title || '').trim().toLowerCase()));
-    if (!events.length) return;
-
-    // One card per event (same design as the cards written in index.html)
-    grid.insertAdjacentHTML('beforeend', events.map(e => {
-      const d = new Date(e.startsAt || e.date);
-      const valid = !isNaN(d.getTime());
-      const day = valid ? String(d.getDate()).padStart(2, '0') : '--';
-      const month = valid ? d.toLocaleString('en-US', { month: 'short' }) : '';
-      const hm = (x) => x.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' });
-      const end = e.endsAt ? new Date(e.endsAt) : null;
-      // "10:00 AM — 4:00 PM" when the admin gave an end time, otherwise just the start
-      const clock = valid ? hm(d) + (end && !isNaN(end.getTime()) ? ' — ' + hm(end) : '') : esc(e.date);
-      const left = Math.max(0, (Number(e.seats) || 0) - (Number(e.registeredCount) || 0));
-      return `
-        <div class="event-card" data-category="${esc(categoryKey(e.category))}">
-            <div class="event-card-img-container">
-                <img src="${esc(imageUrl(e.image))}" alt="${esc(e.title)}" loading="lazy">
-                <div class="date-badge"><span class="day">${day}</span><span class="month">${esc(month)}</span></div>
-            </div>
-            <div class="event-card-body">
-                <span class="card-category">${esc(categoryList(e.category).join(' · '))}</span>
-                <h3 class="card-title">${esc(e.title)}</h3>
-                <div class="card-divider"></div>
-                <div class="card-info-list">
-                    <span><i class="fa-regular fa-clock"></i> ${esc(clock)}</span>
-                    <span><i class="fa-solid fa-location-dot"></i> ${esc(e.venue)}</span>
-                </div>
-                <div class="card-footer-flex">
-                    <span class="spots-left">${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</span>
-                    <a href="login.html?event=${encodeURIComponent(e._id)}" target="_blank" rel="noopener noreferrer" class="view-event-link">${left > 0 ? 'Register' : 'View'} <i class="fa-solid fa-arrow-right"></i></a>
-                </div>
-            </div>
-        </div>`;
-    }).join(''));
-
-    // Re-apply the selected filter tab (and the 3-card limit) to the new cards
-    filterEventCards();
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    events = await res.json();
+    if (!Array.isArray(events)) throw new Error('Bad response');
   } catch (err) {
-    // Server unreachable: only the hand-written cards are shown
+    return showFallbackCards();
   }
+
+  // Only events that haven't happened yet (past ones are in the archive), soonest first.
+  // The homepage shows 3 of them; "See all events" opens events.html with the rest.
+  const now = Date.now();
+  const time = (e) => new Date(e.startsAt || e.date).getTime();
+  events = events.filter(e => !(time(e) < now)).sort((a, b) => (time(a) || 0) - (time(b) || 0));
+
+  // Show exactly what the admin has published (replaces the hand-written cards)
+  grid.innerHTML = '';
+  // One card per event (same design as the cards written in index.html)
+  grid.insertAdjacentHTML('beforeend', events.map(e => {
+    const d = new Date(e.startsAt || e.date);
+    const valid = !isNaN(d.getTime());
+    const day = valid ? String(d.getDate()).padStart(2, '0') : '--';
+    const month = valid ? d.toLocaleString('en-US', { month: 'short' }) : '';
+    const hm = (x) => x.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const end = e.endsAt ? new Date(e.endsAt) : null;
+    // "10:00 AM — 4:00 PM" when the admin gave an end time, otherwise just the start
+    const clock = valid ? hm(d) + (end && !isNaN(end.getTime()) ? ' — ' + hm(end) : '') : esc(e.date);
+    const left = Math.max(0, (Number(e.seats) || 0) - (Number(e.registeredCount) || 0));
+    return `
+      <div class="event-card" data-category="${esc(categoryKey(e.category))}">
+          <div class="event-card-img-container">
+              <img src="${esc(imageUrl(e.image))}" alt="${esc(e.title)}" loading="lazy">
+              <div class="date-badge"><span class="day">${day}</span><span class="month">${esc(month)}</span></div>
+          </div>
+          <div class="event-card-body">
+              <span class="card-category">${esc(categoryList(e.category).join(' · '))}</span>
+              <h3 class="card-title">${esc(e.title)}</h3>
+              <div class="card-divider"></div>
+              <div class="card-info-list">
+                  <span><i class="fa-regular fa-clock"></i> ${esc(clock)}</span>
+                  <span><i class="fa-solid fa-location-dot"></i> ${esc(e.venue)}</span>
+              </div>
+              <div class="card-footer-flex">
+                  <span class="spots-left">${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</span>
+                  <a href="login.html?event=${encodeURIComponent(e._id)}" target="_blank" rel="noopener noreferrer" class="view-event-link">${left > 0 ? 'Register' : 'View'} <i class="fa-solid fa-arrow-right"></i></a>
+              </div>
+          </div>
+      </div>`;
+  }).join(''));
+
+  // Re-apply the selected filter tab (and the 3-card limit) to the new cards
+  done();
 });
 
 

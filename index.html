@@ -7,7 +7,7 @@
   index.html — HOMEPAGE (kduevents.co.kr)
 
   Sections (top to bottom): header & menu · hero video slider · featured event ·
-  upcoming events (cards in this file + events from the database) · stats · previously on campus ·
+  upcoming events (events from the database; cards in this file are the offline fallback) · stats · previously on campus ·
   newsletter · footer
   Styles:  css/style.css
   Scripts: js/config.js (server address) → js/home.js (all homepage behavior)
@@ -176,8 +176,9 @@
         </div>
     </div>
 
-    <!-- 1. Events Grid: edit these cards here (image = src, title, date, time, place, spots).
-         They always show. Events added by the admin in the portal appear after them.
+    <!-- 1. Events Grid: shows the events the admin has published in the portal.
+         The cards below are only a FALLBACK, shown when the server can't be reached;
+         js/home.js replaces them with the real events as soon as the server answers.
          Only the first 3 are shown here (data-limit); "See all events" opens events.html with all of them. -->
     <div class="events-grid" id="homeEventsGrid" data-limit="3">
         <!-- Event Card 1 -->
@@ -252,6 +253,8 @@
             </div>
         </div>
     </div>
+
+    <p class="events-empty" id="eventsEmpty" hidden>No upcoming events in this category yet.</p>
 
     <!-- Shown by js/home.js only when there are more than 3 upcoming events -->
     <div class="see-all-wrap">
