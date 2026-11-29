@@ -12,7 +12,7 @@ const router = express.Router();
 
 const { dbOnline, STARTER_EVENTS, PAST_EVENTS } = require('../lib/db');
 const { requireAuth, publicUser } = require('../lib/auth');
-const { PHONE_RE, cleanText, logActivity, registrationCounts, eventsWithCounts } = require('../lib/helpers');
+const { cleanText, logActivity, registrationCounts, eventsWithCounts } = require('../lib/helpers');
 const Event = require('../models/event');
 const Registration = require('../models/registration');
 
@@ -63,13 +63,14 @@ router.post('/:id/register', requireAuth, async (req, res) => {
     const name = cleanText(req.body.name, 100) || user.name;
     const studentId = cleanText(req.body.studentId, 50);
     const dept = cleanText(req.body.dept, 100);
-    const phone = cleanText(req.body.phone, 25);
+    // Phone: digits only, 7 to 11 of them (spaces and dashes are ignored)
+    const phone = cleanText(req.body.phone, 25).replace(/[\s-]/g, '');
     const note = cleanText(req.body.note, 300);
 
     if (!name) return res.status(400).json({ message: 'Please enter your full name.' });
     if (!studentId) return res.status(400).json({ message: 'Please enter your student ID.' });
     if (!dept) return res.status(400).json({ message: 'Please choose your department.' });
-    if (!PHONE_RE.test(phone)) return res.status(400).json({ message: 'Please enter a valid phone number.' });
+    if (!/^\d{7,11}$/.test(phone)) return res.status(400).json({ message: 'Please enter a valid phone number (digits only, up to 11).' });
     if (req.body.agree !== true) return res.status(400).json({ message: 'Please confirm that you will attend.' });
 
     // No double registrations
