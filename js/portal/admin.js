@@ -100,17 +100,33 @@ function renderAdminOverview() {
 }
 
 function renderAdminEvents() {
+  // The featured (main) event gets its own card above the list
+  const featured = getFeaturedEvent();
+  const spot = document.getElementById("adminFeaturedEvent");
+  if (spot) {
+    if (featured) {
+      const fid = escapeHtml(eventId(featured));
+      spot.innerHTML = featuredSpotlightHtml(featured, `
+        <button type="button" class="btn-gray flex-center" data-action="edit-event" data-id="${fid}"><i data-lucide="pencil"></i> Edit</button>
+        <button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendees</button>
+        <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${fid}"><i data-lucide="trash-2"></i> Delete</button>`);
+    } else {
+      spot.innerHTML = emptyState('No featured event. Edit an upcoming event and tick "Feature this event on the homepage" to make it the main event.');
+    }
+  }
+
+  const list = eventsData.filter(e => e !== featured);
   const container = document.getElementById("adminEventsList");
   const count = document.getElementById("adminEventsCount");
-  if (count) count.textContent = `(${eventsData.length})`;
+  if (count) count.textContent = `(${list.length})`;
   if (!container) return;
-  if (!eventsData.length) {
+  if (!list.length) {
     container.className = '';
-    container.innerHTML = emptyState("No events yet. Use the form above to publish one.");
+    container.innerHTML = emptyState("No other events yet. Use the form above to publish one.");
     return;
   }
   container.className = 'events-grid';
-  container.innerHTML = eventsData.map(evt => {
+  container.innerHTML = list.map(evt => {
     const id = escapeHtml(eventId(evt));
     const taken = Number(evt.registeredCount) || 0;
     const total = Number(evt.seats) || 0;

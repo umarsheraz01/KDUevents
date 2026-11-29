@@ -453,6 +453,22 @@ nav ul li a.nav-host-btn:hover {
 /* ==========================================================================
    4. FEATURED EVENT BANNER
    ========================================================================== */
+/* The featured (main) event's card on events.html: gold outline + ribbon */
+.event-card.is-featured { outline: 3px solid #f59e0b; outline-offset: -3px; }
+.event-card-img-container { position: relative; }
+.featured-flag {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    background: #f59e0b;
+    color: #0b192c;
+    font-size: 0.75rem;
+    font-weight: 800;
+    padding: 5px 12px;
+    border-radius: 999px;
+    letter-spacing: 0.03em;
+}
+
 /* Hidden by js/home.js when no upcoming event is featured */
 .featured-wrapper[hidden] { display: none !important; }
 

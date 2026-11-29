@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=7">
+  <link rel="stylesheet" href="css/portal.css?v=8">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="student">
@@ -89,6 +89,9 @@
             <button type="button" onclick="navigateTo('discover')" class="btn-red flex-center">Discover events <i data-lucide="arrow-right"></i></button>
           </div>
 
+          <!-- The featured (main) event, in its own big card (js/portal/student.js) -->
+          <div id="overviewFeatured"></div>
+
           <div class="stats-grid">
             <div class="stat-card"><strong id="statRegisteredCount">0</strong><span>Registered</span></div>
             <div class="stat-card"><strong>0</strong><span>Attended</span></div>
@@ -131,6 +134,9 @@
               <option value="available">Seats Available</option>
             </select>
           </div>
+
+          <!-- The featured (main) event, in its own big card; not repeated in the grid below -->
+          <div id="discoverFeatured"></div>
 
           <div class="results-count" id="eventsFoundLabel">Loading events…</div>
           <div class="events-grid" id="discoverGrid"></div>
@@ -289,9 +295,9 @@
 
   <!-- JavaScript: server address, then the portal files (order matters) -->
   <script src="js/config.js?v=2"></script>
-  <script src="js/portal/core.js?v=2"></script>        <!-- settings, shared state, helpers -->
+  <script src="js/portal/core.js?v=3"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=4"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=2"></script>  <!-- sidebar, tabs, card buttons -->
-   <script src="js/portal/student.js?v=6"></script>     <!-- student portal + registration form -->
+   <script src="js/portal/student.js?v=7"></script>     <!-- student portal + registration form -->
 </body>
 </html>

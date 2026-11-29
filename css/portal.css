@@ -1352,6 +1352,46 @@ a.sidebar-brand:hover .brand-title { opacity: 0.85; }
 .featured-toggle input { width: 16px; height: 16px; margin-top: 1px; accent-color: #d97706; flex-shrink: 0; cursor: pointer; }
 .featured-toggle .optional { display: block; margin-top: 2px; }
 .featured-toggle:has(input:checked) { border-color: #f59e0b; background: #fffbeb; }
+/* Featured event spotlight (student Overview/Discover, admin Manage events) */
+.featured-spotlight {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  background: linear-gradient(135deg, #0b192c 0%, #13294b 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 28px;
+  box-shadow: 0 12px 30px rgba(11, 25, 44, 0.18);
+  border: 2px solid #f59e0b;
+}
+.featured-spotlight-img { min-height: 260px; }
+.featured-spotlight-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.featured-spotlight-body { padding: 28px; display: flex; flex-direction: column; gap: 8px; }
+.featured-spotlight-badge {
+  align-self: flex-start;
+  background: #f59e0b;
+  color: #0b192c;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 12px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+.featured-spotlight-cat { color: #fca5a5; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+.featured-spotlight-body h3 { font-size: 22px; font-weight: 900; line-height: 1.2; margin: 0; }
+.featured-spotlight-desc { color: #cbd5e1; font-size: 13px; line-height: 1.5; margin: 0; }
+.featured-spotlight-facts { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 6px; font-size: 12px; color: #e2e8f0; }
+.featured-spotlight-facts li { display: flex; align-items: center; gap: 8px; }
+.featured-spotlight-facts svg { width: 15px; height: 15px; color: #f59e0b; flex-shrink: 0; }
+.featured-spotlight-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.featured-spotlight-actions .btn-red { align-self: flex-start; }
+@media (max-width: 760px) {
+  .featured-spotlight { grid-template-columns: 1fr; }
+  .featured-spotlight-img { min-height: 180px; max-height: 220px; }
+  .featured-spotlight-body { padding: 20px; }
+  .featured-spotlight-actions .btn-red { width: 100%; justify-content: center; }
+}
+
 .featured-badge {
   display: inline-block;
   margin: 0 0 6px 0;

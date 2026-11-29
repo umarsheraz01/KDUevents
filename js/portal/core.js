@@ -163,6 +163,46 @@ function showToast(message, isError) {
   toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
 }
 
+// UPCOMING = the event hasn't started yet. Once its start time passes it moves to
+// the past (the server uses the same rule for the archive and for registration).
+function isUpcoming(evt) {
+  const t = new Date(evt.startsAt || evt.date).getTime();
+  return !(t <= Date.now());
+}
+
+// THE FEATURED EVENT: the upcoming event the admin ticked "Feature this event on
+// the homepage" (only one at a time). It is shown in its own big spotlight card,
+// not in the normal event lists.
+function getFeaturedEvent() {
+  return eventsData
+    .filter(e => e.featured && isUpcoming(e))
+    .sort((a, b) => new Date(a.startsAt || a.date) - new Date(b.startsAt || b.date))[0] || null;
+}
+
+// Spotlight card for the featured event. actionsHtml = the buttons to show.
+function featuredSpotlightHtml(evt, actionsHtml) {
+  const taken = Number(evt.registeredCount) || 0;
+  const total = Number(evt.seats) || 0;
+  const left = Math.max(0, total - taken);
+  return `
+    <div class="featured-spotlight">
+      <div class="featured-spotlight-img"><img src="${escapeHtml(imageUrl(evt.image))}" alt="${escapeHtml(evt.title)}"></div>
+      <div class="featured-spotlight-body">
+        <span class="featured-spotlight-badge">★ Featured event</span>
+        <span class="featured-spotlight-cat">${escapeHtml(evt.category)}</span>
+        <h3>${escapeHtml(evt.title)}</h3>
+        <p class="featured-spotlight-desc">${escapeHtml(evt.description || '')}</p>
+        <ul class="featured-spotlight-facts">
+          <li><i data-lucide="calendar"></i> ${escapeHtml(evt.date)}</li>
+          <li><i data-lucide="map-pin"></i> ${escapeHtml(evt.venue)}</li>
+          ${evt.dept ? `<li><i data-lucide="building-2"></i> ${escapeHtml(evt.dept)}</li>` : ''}
+          <li><i data-lucide="users"></i> ${left > 0 ? `${left} of ${total} seats left` : 'Fully booked'}</li>
+        </ul>
+        <div class="featured-spotlight-actions">${actionsHtml || ''}</div>
+      </div>
+    </div>`;
+}
+
 function formatDateTime(value) {
   const d = new Date(value);
   if (isNaN(d.getTime())) return '—';

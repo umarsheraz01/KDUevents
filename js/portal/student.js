@@ -39,13 +39,6 @@ function renderList(containerId, items, emptyText, extraButtonFn) {
   container.innerHTML = items.map(evt => eventCardHtml(evt, extraButtonFn ? extraButtonFn(evt) : '')).join('');
 }
 
-// UPCOMING = the event hasn't started yet. Once its start time passes it moves to
-// the past (the server uses the same rule for the archive and for registration).
-function isUpcoming(evt) {
-  const t = new Date(evt.startsAt || evt.date).getTime();
-  return !(t <= Date.now());
-}
-
 // While the portal is open, events that have just started drop out of the lists
 // (checked every 30 seconds, no server call)
 let upcomingIds = '';
@@ -58,10 +51,24 @@ setInterval(() => {
   if (activeUser) renderUserLists();
 }, 30 * 1000);
 
-// RENDER DISCOVER GRID (only events that haven't started yet)
+// FEATURED EVENT SPOTLIGHT (Overview + Discover): the admin's main event,
+// shown in its own big card instead of in the lists
+function renderFeaturedSpotlights() {
+  const evt = getFeaturedEvent();
+  ['overviewFeatured', 'discoverFeatured'].forEach(id => {
+    const box = document.getElementById(id);
+    if (!box) return;
+    box.innerHTML = evt ? featuredSpotlightHtml(evt,
+      `<button type="button" data-action="details" data-id="${escapeHtml(eventId(evt))}" class="btn-red flex-center">View details &amp; register <i data-lucide="arrow-right"></i></button>`) : '';
+  });
+}
+
+// RENDER DISCOVER GRID (only events that haven't started yet; the featured
+// event is in the spotlight above, so it isn't repeated in the grid)
 function renderDiscoverGrid(items) {
-  // The featured event (homepage banner) comes first
-  items = items.filter(isUpcoming).sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
+  renderFeaturedSpotlights();
+  const featured = getFeaturedEvent();
+  items = items.filter(e => isUpcoming(e) && e !== featured);
   const countLabel = document.getElementById("eventsFoundLabel");
   if (countLabel) countLabel.innerText = `${items.length} event${items.length === 1 ? '' : 's'} found`;
   renderList("discoverGrid", items, "No events match your search.");

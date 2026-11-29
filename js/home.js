@@ -198,9 +198,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const clock = valid ? hm(d) + (end && !isNaN(end.getTime()) ? ' — ' + hm(end) : '') : esc(e.date);
     const left = Math.max(0, (Number(e.seats) || 0) - (Number(e.registeredCount) || 0));
     return `
-      <div class="event-card" data-category="${esc(categoryKey(e.category))}" data-starts="${valid ? d.getTime() : ''}">
+      <div class="event-card${e.featured ? ' is-featured' : ''}" data-category="${esc(categoryKey(e.category))}" data-starts="${valid ? d.getTime() : ''}">
           <div class="event-card-img-container">
               <img src="${esc(imageUrl(e.image))}" alt="${esc(e.title)}" loading="lazy">
+              ${e.featured ? '<span class="featured-flag">★ Featured</span>' : ''}
               <div class="date-badge"><span class="day">${day}</span><span class="month">${esc(month)}</span></div>
           </div>
           <div class="event-card-body">
@@ -237,6 +238,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // The homepage shows 3 of them; "See all events" opens events.html with the rest.
     const now = Date.now();
     events = events.filter(e => !(time(e) <= now)).sort((a, b) => (time(a) || 0) - (time(b) || 0));
+
+    // The featured (main) event: on the homepage it has its own big banner, so it
+    // isn't repeated in this list. On events.html (no banner) it comes first, highlighted.
+    if (document.getElementById('featured-event')) events = events.filter(e => !e.featured);
+    else events.sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
 
     // Redraw only when something changed (avoids the images flickering)
     const signature = JSON.stringify(events);
