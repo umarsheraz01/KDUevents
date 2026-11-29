@@ -152,7 +152,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Category name -> filter tab key (data-filter="…").
   // An event can have several categories separated by commas, e.g. "Technology, Academic":
   // it then gets several keys ("technology academic") and shows under each tab.
-  const oneKey = (c) => ({ 'Technology': 'technology', 'Arts & Culture': 'arts', 'Entrepreneurship': 'entrepreneurship', 'Academic': 'academic', 'Other': 'other' }[c] || String(c || 'other').toLowerCase().replace(/[^a-z]+/g, '-'));
+  const oneKey = (c) => ({ 'Technology': 'technology', 'Arts & Culture': 'arts', 'Entrepreneurship': 'entrepreneurship', 'Sports': 'sports', 'Academic': 'academic', 'Other': 'other' }[c] || String(c || 'other').toLowerCase().replace(/[^a-z]+/g, '-'));
   const categoryList = (c) => String(c || '').split(',').map(x => x.trim()).filter(Boolean);
   const categoryKey = (c) => (categoryList(c).length ? categoryList(c) : ['other']).map(oneKey).join(' ');
 
