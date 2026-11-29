@@ -112,9 +112,16 @@ function readEventFields(body, editing) {
   if (!image && !editing) image = DEFAULT_IMAGE;
 
   const date = cleanText(body.date, 60) || startsAt.toUTCString();
-  const fields = { title, category, date, startsAt, endsAt, venue, dept, seats, description };
+  // "Feature this event on the homepage" (the admin form sends true/false)
+  const featured = body.featured === true;
+  const fields = { title, category, date, startsAt, endsAt, venue, dept, seats, description, featured };
   if (image) fields.image = image;
   return { fields };
+}
+
+// Only one event is featured at a time: featuring one un-features the others
+async function keepOnlyFeatured(evt) {
+  if (evt.featured) await Event.updateMany({ _id: { $ne: evt._id }, featured: true }, { featured: false });
 }
 
 // Removes an uploaded banner from the database (web links are left alone)
@@ -128,6 +135,7 @@ router.post('/events', async (req, res) => {
     const { error, fields } = readEventFields(req.body, false);
     if (error) return res.status(400).json({ message: error });
     const evt = await Event.create({ ...fields, endsAt: fields.endsAt || undefined });
+    await keepOnlyFeatured(evt);
     logActivity('event_created', req.user, `Admin created the event "${fields.title}"`, evt._id);
     res.status(201).json({ ...evt.toObject(), _id: String(evt._id), registeredCount: 0 });
   } catch (err) {
@@ -154,6 +162,7 @@ router.put('/events/:id', async (req, res) => {
     evt.set(rest);
     evt.endsAt = endsAt || undefined;
     await evt.save();
+    await keepOnlyFeatured(evt);
     if (fields.image && fields.image !== oldImage) await deleteUploadedImage(oldImage);
 
     logActivity('event_updated', req.user, `Admin edited the event "${evt.title}"`, evt._id);

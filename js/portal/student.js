@@ -18,6 +18,7 @@ function eventCardHtml(evt, extraButton) {
       <div style="height: 140px; border-radius: 12px; overflow: hidden; margin-bottom: 12px;">
         <img src="${escapeHtml(imageUrl(evt.image))}" style="width: 100%; height: 100%; object-fit: cover;" alt="${escapeHtml(evt.title)}" loading="lazy">
       </div>
+      ${evt.featured ? '<span class="featured-badge">★ Featured event</span><br>' : ''}
       <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
       <h3 style="font-size: 14px; font-weight: 800; margin: 4px 0;">${escapeHtml(evt.title)}</h3>
       <p style="font-size: 11px; color: #64748b; margin-bottom: 12px;">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
@@ -59,7 +60,8 @@ setInterval(() => {
 
 // RENDER DISCOVER GRID (only events that haven't started yet)
 function renderDiscoverGrid(items) {
-  items = items.filter(isUpcoming);
+  // The featured event (homepage banner) comes first
+  items = items.filter(isUpcoming).sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
   const countLabel = document.getElementById("eventsFoundLabel");
   if (countLabel) countLabel.innerText = `${items.length} event${items.length === 1 ? '' : 's'} found`;
   renderList("discoverGrid", items, "No events match your search.");

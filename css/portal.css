@@ -1335,6 +1335,34 @@ a.sidebar-brand:hover .brand-title { opacity: 0.85; }
   box-shadow: 0 0 0 2px rgba(0, 86, 179, 0.1);
 }
 .optional { color: #94a3b8; font-weight: 500; }
+
+/* Featured event: the admin form checkbox and the badge on event cards */
+.featured-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.featured-toggle input { width: 16px; height: 16px; margin-top: 1px; accent-color: #d97706; flex-shrink: 0; cursor: pointer; }
+.featured-toggle .optional { display: block; margin-top: 2px; }
+.featured-toggle:has(input:checked) { border-color: #f59e0b; background: #fffbeb; }
+.featured-badge {
+  display: inline-block;
+  margin: 0 0 6px 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
 .required-mark { color: #dc2626; font-weight: 700; }
 .form-legend { font-size: 12px; color: #64748b; margin: -4px 0 12px 0; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; }

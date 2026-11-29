@@ -7,7 +7,7 @@
 // 4. Newsletter sign-up          (email box + "subscribed" pop-up)
 // 5. "Coming soon" links         (menu links for pages that don't exist yet)
 // 6. Mobile menu button          (☰ / ✕ on phones)
-// 7. Featured event pop-up       (arrow on the featured banner → details + Register)
+// 7. Featured event              (banner filled from the database + its pop-up)
 // 8. Previously on campus        (the 3 newest past events from the database)
 //
 // Needs js/config.js first (it sets window.KDU_API_BASE = the server address).
@@ -444,6 +444,81 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && overlay.classList.contains('active')) closePopup();
   });
+});
+
+// -----------------------------------------------------------------------------
+// 7b. FEATURED EVENT FROM THE DATABASE
+// The banner shows the upcoming event the admin ticked "Feature this event on
+// the homepage" (admin portal → Manage events). Register opens that event in
+// the portal. No featured upcoming event → the banner is hidden. Server
+// unreachable → the text written in index.html stays.
+// Re-checked every 2 minutes, and hidden as soon as the event starts.
+// -----------------------------------------------------------------------------
+document.addEventListener('DOMContentLoaded', () => {
+  const wrap = document.getElementById('featured-event');
+  if (!wrap || !window.KDU_API_BASE) return;
+  const esc = KDU_HOME.esc;
+  const set = (id, fn) => { const el = document.getElementById(id); if (el) fn(el); };
+  const imageUrl = (src) => !src ? 'assets/WhatsApp Image 2026-10-12 at 11.01.35.jpeg' : (String(src).startsWith('/api/images/') ? KDU_HOME.origin() + src : src);
+  let shown = null; // the featured event on screen
+
+  function show(e) {
+    shown = e;
+    const d = new Date(e.startsAt || e.date);
+    const valid = !isNaN(d.getTime());
+    const end = e.endsAt ? new Date(e.endsAt) : null;
+    const hm = (x) => x.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const cats = String(e.category || '').split(',').map(c => c.trim()).filter(Boolean).join(' · ');
+    const left = Math.max(0, (Number(e.seats) || 0) - (Number(e.registeredCount) || 0));
+
+    set('featuredImg', el => { el.src = imageUrl(e.image); el.alt = e.title || ''; });
+    set('featuredDate', el => { el.textContent = valid ? d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : (e.date || ''); });
+    set('featuredVenue', el => { el.textContent = e.venue || ''; });
+    set('featuredTitle', el => { el.textContent = e.title || ''; });
+
+    set('featuredModalImg', el => { el.src = imageUrl(e.image); el.alt = e.title || ''; });
+    set('featuredModalBadge', el => { el.textContent = 'Featured Event' + (cats ? ' · ' + cats : ''); });
+    set('featured-modal-title', el => { el.textContent = e.title || ''; });
+    set('featuredModalDesc', el => { el.textContent = e.description || ''; });
+    set('featuredModalFacts', el => {
+      el.innerHTML = [
+        valid && `<li><i class="fa-regular fa-calendar"></i> ${esc(d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}</li>`,
+        valid && `<li><i class="fa-regular fa-clock"></i> ${esc(hm(d) + (end && !isNaN(end.getTime()) ? ' – ' + hm(end) : ''))}</li>`,
+        e.venue && `<li><i class="fa-solid fa-location-dot"></i> ${esc(e.venue)}</li>`,
+        e.dept && `<li><i class="fa-solid fa-building-columns"></i> ${esc(e.dept)}</li>`,
+        `<li><i class="fa-solid fa-users"></i> ${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</li>`
+      ].filter(Boolean).join('');
+    });
+    set('featuredRegister', el => { el.href = 'login.html?event=' + encodeURIComponent(e._id); });
+    wrap.hidden = false;
+  }
+
+  function hide() {
+    shown = null;
+    wrap.hidden = true;
+  }
+
+  async function loadFeatured() {
+    let events;
+    try {
+      const res = await fetch(`${window.KDU_API_BASE}/events`);
+      if (!res.ok) return;
+      events = await res.json();
+      if (!Array.isArray(events)) return;
+    } catch (err) {
+      return; // server unreachable: keep what is on screen
+    }
+    const now = Date.now();
+    const featured = events
+      .filter(e => e.featured && !(KDU_HOME.startTime(e) <= now))
+      .sort((a, b) => KDU_HOME.startTime(a) - KDU_HOME.startTime(b))[0];
+    featured ? show(featured) : hide();
+  }
+
+  loadFeatured();
+  setInterval(loadFeatured, 2 * 60 * 1000);
+  // Hide the banner once the featured event has started
+  setInterval(() => { if (shown && KDU_HOME.startTime(shown) <= Date.now()) hide(); }, 10 * 1000);
 });
 
 

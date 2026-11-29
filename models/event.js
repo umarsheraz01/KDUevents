@@ -15,7 +15,8 @@ const eventSchema = new mongoose.Schema({
   description: String,
   image: String,        // web link, or "/api/images/<id>" for an uploaded banner
   photos: [String],     // extra photos shown in the archive gallery once the event is over
-  attendees: Number     // how many people actually came (shown in the archive)
+  attendees: Number,    // how many people actually came (shown in the archive)
+  featured: { type: Boolean, default: false } // shown in the homepage "Featured Event" banner (only one at a time)
 }, { timestamps: true });
 
 module.exports = mongoose.model('Event', eventSchema);

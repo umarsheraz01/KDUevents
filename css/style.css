@@ -453,6 +453,9 @@ nav ul li a.nav-host-btn:hover {
 /* ==========================================================================
    4. FEATURED EVENT BANNER
    ========================================================================== */
+/* Hidden by js/home.js when no upcoming event is featured */
+.featured-wrapper[hidden] { display: none !important; }
+
 .featured-wrapper {
     max-width: 1320px;
     margin: 60px auto 100px auto;

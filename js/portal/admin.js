@@ -118,6 +118,7 @@ function renderAdminEvents() {
     return `
       <div class="stat-card admin-event-card">
         <div class="admin-event-img"><img src="${escapeHtml(imageUrl(evt.image))}" alt="${escapeHtml(evt.title)}" loading="lazy"></div>
+        ${evt.featured ? '<span class="featured-badge">★ Featured on homepage</span>' : ''}
         <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
         <h3>${escapeHtml(evt.title)}</h3>
         <p class="admin-event-meta">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
@@ -225,6 +226,7 @@ function startEditEvent(id) {
   document.getElementById("evDept").value = evt.dept || '';
   document.getElementById("evSeats").value = evt.seats || '';
   document.getElementById("evDescription").value = evt.description || '';
+  document.getElementById("evFeatured").checked = !!evt.featured;
   showCurrentPoster();
 
   document.getElementById("adminEventFormTitle").textContent = `Edit event: ${evt.title}`;
@@ -305,7 +307,8 @@ async function handleSaveEvent(e) {
     dept: document.getElementById("evDept").value.trim(),
     seats: document.getElementById("evSeats").value,
     image: document.getElementById("evImage").value.trim(),
-    description: document.getElementById("evDescription").value.trim()
+    description: document.getElementById("evDescription").value.trim(),
+    featured: document.getElementById("evFeatured").checked
   };
 
   const btn = document.getElementById("adminEventSubmit");

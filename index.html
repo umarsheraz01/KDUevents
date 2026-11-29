@@ -37,7 +37,7 @@
     <!-- FontAwesome for Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-    <link rel="stylesheet" href="css/style.css?v=2">
+    <link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
 
@@ -136,17 +136,20 @@
       </div>
     </section>
 
-    <!-- Featured Event Banner -->
+    <!-- Featured Event Banner: filled by js/home.js with the event the admin ticked
+         "Feature this event on the homepage" (admin portal → Manage events).
+         The text below is only a fallback for when the server can't be reached;
+         if no upcoming event is featured, the banner is hidden. -->
     <div class="featured-wrapper" id="featured-event">
         <div class="featured-card">
-            <img src="assets/WhatsApp Image 2026-10-12 at 11.01.35.jpeg" alt="Future Forward Research Summit">
+            <img id="featuredImg" src="assets/WhatsApp Image 2026-10-12 at 11.01.35.jpeg" alt="Future Forward Research Summit">
             <div class="featured-content">
                 <span class="badge-pill">Featured Event</span>
                 <div class="event-meta">
-                    <span><i class="fa-regular fa-calendar"></i> December 12, 2026</span>
-                    <span><i class="fa-solid fa-location-dot"></i> Innovation Hall</span>
+                    <span><i class="fa-regular fa-calendar"></i> <span id="featuredDate">December 12, 2026</span></span>
+                    <span><i class="fa-solid fa-location-dot"></i> <span id="featuredVenue">Innovation Hall</span></span>
                 </div>
-                <h2 class="featured-title">Future Forward:<br>Research Summit</h2>
+                <h2 class="featured-title" id="featuredTitle">Future Forward:<br>Research Summit</h2>
             </div>
             <a href="#featured-event" class="floating-arrow-btn" id="featuredOpenBtn" role="button" aria-haspopup="dialog" aria-controls="featured-modal-overlay" aria-label="View featured event details"><i class="fa-solid fa-arrow-right"></i></a>
         </div> 
@@ -337,18 +340,18 @@
 <div id="featured-modal-overlay" class="modal-overlay featured-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="featured-modal-title" aria-hidden="true">
   <div class="featured-modal-card">
     <button type="button" class="featured-modal-close" id="featuredCloseBtn" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
-    <img class="featured-modal-img" src="assets/WhatsApp Image 2026-10-12 at 11.01.35.jpeg" alt="Future Forward Research Summit">
+    <img class="featured-modal-img" id="featuredModalImg" src="assets/WhatsApp Image 2026-10-12 at 11.01.35.jpeg" alt="Future Forward Research Summit">
     <div class="featured-modal-body">
-      <span class="badge-pill">Featured Event &middot; Technology</span>
+      <span class="badge-pill" id="featuredModalBadge">Featured Event &middot; Technology</span>
       <h3 id="featured-modal-title" class="featured-modal-title">Future Forward: Research Summit</h3>
-      <p class="featured-modal-desc">Discover bold ideas, emerging technologies, and the student innovators shaping what comes next.</p>
-      <ul class="featured-modal-facts">
+      <p class="featured-modal-desc" id="featuredModalDesc">Discover bold ideas, emerging technologies, and the student innovators shaping what comes next.</p>
+      <ul class="featured-modal-facts" id="featuredModalFacts">
         <li><i class="fa-regular fa-calendar"></i> Saturday, December 12, 2026</li>
         <li><i class="fa-regular fa-clock"></i> 10:00 AM &ndash; 4:00 PM</li>
         <li><i class="fa-solid fa-location-dot"></i> Innovation Hall, KDU Main Campus</li>
         <li><i class="fa-solid fa-microphone"></i> Prof. Absi Mohammed, Prof. Mohammed and more</li>
       </ul>
-      <a href="login.html" target="_blank" rel="noopener noreferrer" class="modal-btn featured-modal-register">Register for this event <i class="fa-solid fa-arrow-right"></i></a>
+      <a href="login.html" id="featuredRegister" target="_blank" rel="noopener noreferrer" class="modal-btn featured-modal-register">Register for this event <i class="fa-solid fa-arrow-right"></i></a>
       <p class="featured-modal-note">You'll sign in to the KDU Events portal to complete your registration.</p>
     </div>
   </div>
@@ -430,6 +433,6 @@
 
     <!-- JavaScript: server address first, then the homepage logic (js/home.js) -->
     <script src="js/config.js"></script>
-    <script src="js/home.js?v=8"></script>
+    <script src="js/home.js?v=9"></script>
 </body>
 </html>

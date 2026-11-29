@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal - Admin</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=6">
+  <link rel="stylesheet" href="css/portal.css?v=7">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="admin">
@@ -193,6 +193,12 @@
                 <label for="evDescription">Description <span class="required-mark" aria-hidden="true">*</span></label>
                 <textarea id="evDescription" rows="3" maxlength="2000" required placeholder="What will students do, learn or see?"></textarea>
               </div>
+              <!-- Featured: shown in the big "Featured Event" banner on the homepage (only one at a time) -->
+              <label class="featured-toggle span-2" for="evFeatured">
+                <input type="checkbox" id="evFeatured">
+                <span><strong>Feature this event on the homepage</strong>
+                  <span class="optional">Shows it in the big "Featured Event" banner. Only one event is featured at a time, so this replaces the current one.</span></span>
+              </label>
               <p id="adminEventError" class="auth-error hidden span-2" role="alert"></p>
               <div class="span-2 form-actions">
                 <button type="button" id="adminEventCancel" class="btn-gray hidden" onclick="cancelEditEvent()">Cancel</button>
@@ -311,6 +317,6 @@
   <script src="js/portal/core.js?v=2"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=4"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=5"></script>  <!-- sidebar, tabs, card buttons -->
-  <script src="js/portal/admin.js?v=7"></script>       <!-- admin portal + participant list -->
+  <script src="js/portal/admin.js?v=8"></script>       <!-- admin portal + participant list -->
 </body>
 </html>
