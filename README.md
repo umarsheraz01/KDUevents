@@ -39,7 +39,6 @@ Event Management/
 ├── admin-portal.html       The admin portal (after signing in)            — title "KDU Events Portal"
 ├── portal.html             Old address: forwards to login / the portal
 ├── venue.html              old "Book a venue" address → forwards to Host an Event
-├── verify.html             DOOR CHECK: the QR pass link opens here (admin checks the student in)
 ├── host-event.html         "Host an event / book a venue" form (after the guidelines) → emailed to admin@kduevents.co.kr
 │
 ├── css/                    One stylesheet per page
@@ -100,9 +99,7 @@ Event Management/
 | Admin-only account | — | `.env` (`ADMIN_EMAIL`, `ADMIN_PASSWORD`) → `lib/config.js`, `routes/auth.js` |
 | Create / delete events | `js/portal/admin.js` → section 3 | `routes/admin.js` |
 | Banner upload | `js/portal/admin.js` → section 4 | `routes/admin.js` (upload) · `routes/images.js` (show) |
-| QR event pass (drawn in the page; the QR is a link to verify.html) | `js/portal/student.js` → section 4 · `js/vendor/qrcode-generator.min.js` | `routes/events.js` → `GET /api/events/:id/pass` |
-| **Paid events** (price, bank transfer, receipt upload, approval) | `js/portal/student.js` → section 4 · `js/portal/admin.js` → section 5 | `routes/events.js` → `/:id/receipt` · `routes/admin.js` → payments · `models/receipt.js` · `lib/emails/payment-email.js` |
-| **Door check** (scan the pass with the phone camera) | `verify.html` · `js/portal/verify.js` · `css/verify.css` | `routes/admin.js` → `GET/POST /api/admin/verify` |
+| QR event pass | `js/portal/student.js` → section 4 | — |
 | Updates to students | `js/portal/admin.js` → section 6 · `student.js` → section 5 | `routes/admin.js` · `routes/student.js` |
 | Activity log | `js/portal/admin.js` → section 2 | `lib/helpers.js` → `logActivity()` |
 | Seat limits (no overbooking) | — | `routes/events.js` (registration) · `lib/helpers.js` → `registrationCounts()` |

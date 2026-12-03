@@ -22,12 +22,10 @@ const { connectDatabase } = require('./lib/db');
 const app = express();
 
 // ---- 1. Read JSON request bodies --------------------------------------------
-// Normal requests may be up to 100 KB. Image uploads set their own bigger limit
-// in their route, so they are skipped here: banners (/api/admin/images) and
-// payment receipts (/api/events/:id/receipt).
+// Normal requests may be up to 100 KB. Banner uploads (/api/admin/images) set
+// their own bigger limit inside routes/admin.js, so they are skipped here.
 const smallJson = express.json({ limit: '100kb' });
-const isUpload = (p) => p === '/api/admin/images' || /^\/api\/events\/[^/]+\/receipt$/.test(p);
-app.use((req, res, next) => (isUpload(req.path) ? next() : smallJson(req, res, next)));
+app.use((req, res, next) => (req.path === '/api/admin/images' ? next() : smallJson(req, res, next)));
 
 // ---- 2. Allow the website (GitHub Pages) to call this server ----------------
 app.use(cors());

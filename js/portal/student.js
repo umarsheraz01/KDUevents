@@ -4,7 +4,7 @@
 //   1. Event cards and lists (Overview, Discover, My events, Passes, Saved)
 //   2. Event details pop-up + Register / Cancel / Save buttons
 //   3. EVENT REGISTRATION FORM
-//   4. QR event pass + paying for paid events (receipt upload)
+//   4. QR event pass
 //   5. Notifications (updates from the admin + the bell badge)
 // =============================================================================
 
@@ -21,7 +21,7 @@ function eventCardHtml(evt, extraButton) {
       ${evt.featured ? '<span class="featured-badge">★ Featured event</span><br>' : ''}
       <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
       <h3 style="font-size: 14px; font-weight: 800; margin: 4px 0;">${escapeHtml(evt.title)}</h3>
-      <p style="font-size: 11px; color: #64748b; margin-bottom: 12px;">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)} • <strong style="color: ${isPaid(evt) ? '#b45309' : '#16a34a'};">${escapeHtml(formatPrice(evt))}</strong></p>
+      <p style="font-size: 11px; color: #64748b; margin-bottom: 12px;">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
       <button type="button" data-action="details" data-id="${escapeHtml(eventId(evt))}" class="btn-primary" style="padding: 8px;">View details</button>
       ${extraButton || ''}
     </div>`;
@@ -108,17 +108,13 @@ function renderUserLists() {
   const savedCount = document.getElementById("statSavedCount");
   const subText = document.getElementById("overviewSubText");
   if (regCount) regCount.innerText = registered.length;
-  loadMyRegistrations();
   if (savedCount) savedCount.innerText = saved.length;
   if (subText) subText.innerText = `You have ${registered.length} upcoming event${registered.length === 1 ? '' : 's'} and ${announcements.length} campus update${announcements.length === 1 ? '' : 's'}.`;
 
   renderList("overviewUpcomingContainer", registered.slice(0, 3), "You haven't registered for any events yet. Head to Discover to find one.");
   renderList("myUpcomingContainer", registered, "No upcoming registrations.");
-  renderList("passesContainer", registered, "Register for an event to get your digital pass.", evt => {
-    const st = (myRegs[eventId(evt)] || {}).paymentStatus;
-    const label = st === 'pending' || st === 'rejected' ? 'Pay & upload receipt' : st === 'submitted' ? 'Payment being checked' : 'Show pass';
-    return `<button type="button" data-action="pass" data-id="${escapeHtml(eventId(evt))}" class="btn-red" style="width: 100%; margin-top: 8px; padding: 8px;">${label}</button>`;
-  });
+  renderList("passesContainer", registered, "Register for an event to get your digital pass.", evt =>
+    `<button type="button" data-action="pass" data-id="${escapeHtml(eventId(evt))}" class="btn-red" style="width: 100%; margin-top: 8px; padding: 8px;">Show pass</button>`);
   renderList("savedEventsContainer", saved, "You haven't saved any events yet.");
   refreshIcons();
 }
@@ -154,8 +150,6 @@ function updateModalButtons() {
   const left = seatsLeft(evt);
 
   document.getElementById("modalEventSeats").innerText = `${left} of ${evt.seats} remaining`;
-  document.getElementById("modalEventPrice").innerText = isPaid(evt)
-    ? `${formatPrice(evt)} (pay by bank transfer after registering)` : 'Free';
   document.querySelector("#eventDetailModal .modal-actions").classList.toggle("hidden", isAdmin());
 
   const regBtn = document.getElementById("modalRegisterBtn");
@@ -202,7 +196,7 @@ function openRegisterForm(evt) {
   form.reset();
   document.getElementById("regFormError").classList.add("hidden");
   document.getElementById("regFormEventTitle").textContent = evt.title;
-  document.getElementById("regFormEventMeta").textContent = `${evt.date} • ${evt.venue} • ${seatsLeft(evt)} seat${seatsLeft(evt) === 1 ? '' : 's'} left • ${formatPrice(evt)}`;
+  document.getElementById("regFormEventMeta").textContent = `${evt.date} • ${evt.venue} • ${seatsLeft(evt)} seat${seatsLeft(evt) === 1 ? '' : 's'} left`;
   document.getElementById("erName").value = activeUser.name || '';
   document.getElementById("erStudentId").value = activeUser.studentId || '';
   document.getElementById("erDept").value = activeUser.dept || '';
@@ -249,17 +243,10 @@ async function handleEventRegistration(e) {
     userState.registered = (data.registered || []).map(String);
     if (data.user) activeUser = { ...activeUser, ...data.user };
     closeRegisterForm();
+    showToast("You're registered! Your QR pass is in Event passes.");
     await fetchEvents();
-    await loadMyRegistrations(true);
     renderUserLists();
-    if (data.paymentRequired) {
-      showToast("You're registered! Pay and upload your receipt to get your pass.");
-      document.getElementById("eventDetailModal").classList.add("hidden");
-      openQrModal(id);
-    } else {
-      showToast("You're registered! Your QR pass is in Event passes.");
-      openEventDetailModal(id);
-    }
+    openEventDetailModal(id);
   } catch (err) {
     showErr("Couldn't reach the server. Please try again.");
   } finally {
@@ -285,153 +272,19 @@ function closeEventDetailModal() {
 // =============================================================================
 // 4. QR EVENT PASS
 // =============================================================================
-// The student's registrations: { eventId: { paymentStatus, checkedInAt } }
-// (labels in Event passes + the "Attended" count on Overview)
-let myRegs = {};
-let myRegsLoadedAt = 0;
-async function loadMyRegistrations(force) {
-  if (!activeUser || isAdmin() || (!force && Date.now() - myRegsLoadedAt < 60 * 1000)) return;
-  myRegsLoadedAt = Date.now();
-  try {
-    const { ok, data } = await apiFetch('/events/me/registrations');
-    if (!ok || !Array.isArray(data)) return;
-    const before = JSON.stringify(myRegs);
-    myRegs = Object.fromEntries(data.map(r => [r.eventId, r]));
-    const el = document.getElementById("statAttendedCount");
-    if (el) el.textContent = data.filter(r => r.checkedInAt).length;
-    if (!force && JSON.stringify(myRegs) !== before) renderUserLists(); // update the button labels
-  } catch (e) { /* keep what is shown */ }
-}
-
-// QR PASS / PAYMENT WINDOW
-// The server says whether the pass is ready (GET /api/events/:id/pass):
-//   ready → the QR code holds a link: <site>/verify.html?pass=<secret code>.
-//           At the door the admin scans it with the phone's camera (see verify.html).
-//   not paid yet → how to pay + "Upload payment receipt".
-// The QR is drawn here in the page (js/vendor/qrcode-generator.min.js).
-let qrEventId = null;
-
-function drawPassQr(link) {
-  const qr = qrcode(0, 'M');      // size chosen automatically, medium error correction
-  qr.addData(link);
-  qr.make();
-  return qr.createDataURL(8, 2);  // 8px per square, 2-square white border
-}
-
-async function openQrModal(id) {
+// QR PASS MODAL (unique code per user + event)
+function openQrModal(id) {
   const evt = findEvent(id);
   if (!evt || !activeUser) return;
-  qrEventId = id;
+  const code = `KDU-PASS|${eventId(evt)}|${activeUser.email}`;
+
   document.getElementById("qrEventTitle").innerText = evt.title;
   document.getElementById("qrEventDate").innerText = evt.date;
   document.getElementById("qrHolderName").innerText = activeUser.name || activeUser.email;
   document.getElementById("qrHolderId").innerText = activeUser.studentId || '—';
-  document.getElementById("qrPassBox").classList.remove("hidden");
-  document.getElementById("payBox").classList.add("hidden");
-  document.getElementById("qrPassImg").classList.add("hidden");
-  document.getElementById("qrChecked").classList.add("hidden");
-  showQrMsg("Loading your pass…");
+  document.getElementById("qrPassImg").src =
+    `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(code)}`;
   document.getElementById("qrModal").classList.remove("hidden");
-
-  try {
-    const { ok, data } = await apiFetch(`/events/${encodeURIComponent(id)}/pass`);
-    if (qrEventId !== id) return;                      // another pass was opened meanwhile
-    if (!ok) return showQrMsg(data.message || "Couldn't load your pass. Please try again.");
-    if (data.pass) return showPass(data);
-    showPayment(evt, data);
-  } catch (err) {
-    showQrMsg("Couldn't reach the server. Please try again.");
-  }
-}
-
-function showQrMsg(text) {
-  const msg = document.getElementById("qrPassMsg");
-  msg.textContent = text;
-  msg.classList.remove("hidden");
-}
-
-function showPass(data) {
-  const link = new URL('verify.html', window.location.href).href + '?pass=' + encodeURIComponent(data.pass);
-  const img = document.getElementById("qrPassImg");
-  img.src = drawPassQr(link);
-  img.classList.remove("hidden");
-  document.getElementById("qrPassMsg").classList.add("hidden");
-  const checked = document.getElementById("qrChecked");
-  checked.classList.toggle("hidden", !data.checkedInAt);
-  checked.textContent = data.checkedInAt ? `✓ Checked in ${formatDateTime(data.checkedInAt)}` : '';
-}
-
-function showPayment(evt, data) {
-  document.getElementById("qrPassBox").classList.add("hidden");
-  document.getElementById("payBox").classList.remove("hidden");
-  const st = data.status;
-  const label = { pending: 'Payment needed', submitted: 'Receipt received: being checked', rejected: 'Payment not confirmed' }[st] || st;
-  const status = document.getElementById("payStatus");
-  status.textContent = label;
-  status.className = 'pay-status ' + st;
-  document.getElementById("payAmount").textContent = '₩' + Number(data.amount || 0).toLocaleString('ko-KR');
-  document.getElementById("payInfo").textContent = data.paymentInfo || 'Ask the organizer (admin@kduevents.co.kr)';
-  document.getElementById("payRef").textContent = data.paymentRef || '—';
-  document.getElementById("payHint").textContent = st === 'submitted'
-    ? 'The organizer will check your receipt. Your QR pass will appear here once the payment is confirmed (you will also get an email).'
-    : `Transfer the amount and write the code above in the transfer memo, then upload a screenshot of the receipt.${data.payBy ? ` Pay by ${formatDateTime(data.payBy)}, or your seat is released.` : ''}`;
-  const note = document.getElementById("payNote");
-  note.classList.toggle("hidden", !(st === 'rejected' && data.paymentNote));
-  note.textContent = data.paymentNote ? `Organizer's note: ${data.paymentNote}` : '';
-  document.getElementById("payUploadBtn").textContent = st === 'submitted' ? 'Upload a different receipt' : 'Upload payment receipt';
-  document.getElementById("payMsg").classList.add("hidden");
-}
-
-// Receipt photo → smaller JPEG (max 1600px) → POST /api/events/:id/receipt
-async function handleReceiptFile(file) {
-  const input = document.getElementById("payReceiptInput");
-  const msg = document.getElementById("payMsg");
-  const btn = document.getElementById("payUploadBtn");
-  const say = (text, bad) => { msg.textContent = text; msg.className = 'pay-msg' + (bad ? ' bad' : ''); };
-  if (!file || !qrEventId) return;
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { input.value = ''; return say('Please choose a JPG, PNG or WebP image.', true); }
-  if (file.size > 15 * 1024 * 1024) { input.value = ''; return say('That image is too large. Please choose one under 15 MB.', true); }
-  btn.disabled = true;
-  say('Uploading your receipt…');
-  try {
-    const dataUrl = await shrinkImage(file, 1600);
-    const id = qrEventId;
-    const { ok, data } = await apiFetch(`/events/${encodeURIComponent(id)}/receipt`, { method: 'POST', body: JSON.stringify({ image: dataUrl }) });
-    if (!ok) return say(data.message || "Couldn't upload the receipt.", true);
-    await loadMyRegistrations(true);
-    renderUserLists();
-    await openQrModal(id);
-    say(data.message || 'Receipt received.');
-  } catch (err) {
-    say("Couldn't upload the receipt. Please try again.", true);
-  } finally {
-    btn.disabled = false;
-    input.value = '';
-  }
-}
-
-function shrinkImage(file, maxSide) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.naturalWidth * scale);
-        c.height = Math.round(img.naturalHeight * scale);
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, c.width, c.height);
-        ctx.drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL('image/jpeg', 0.85));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 function closeQrModal() {

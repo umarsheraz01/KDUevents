@@ -10,13 +10,7 @@
 // POST   /api/admin/events                  create an event
 // DELETE /api/admin/events/:id              delete an event (+ its registrations and banner)
 // PUT    /api/admin/events/:id              edit an event (date, details, poster…)
-// GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event (payment + check-in)
-// GET    /api/admin/payments/pending        how many receipts wait for approval, per event
-// GET    /api/admin/registrations/:id/receipt   the student's payment receipt (image)
-// POST   /api/admin/registrations/:id/payment   approve or reject a payment
-// POST   /api/admin/registrations/:id/checkin   check a student in by hand (or undo)
-// GET    /api/admin/verify?pass=CODE        DOOR CHECK: is this QR pass valid?
-// POST   /api/admin/verify                  DOOR CHECK: let the student in (check in)
+// GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event
 // POST   /api/admin/images                  upload an event banner
 // POST   /api/admin/announcements           send an update to all students
 // DELETE /api/admin/announcements/:id       remove an update
@@ -27,10 +21,7 @@ const router = express.Router();
 
 const { DEFAULT_IMAGE } = require('../lib/db');
 const { requireAdmin } = require('../lib/auth');
-const { cleanText, logActivity, registrationCounts, readPassCode } = require('../lib/helpers');
-const { sendMail, mailerReady } = require('../lib/mailer');
-const paymentEmail = require('../lib/emails/payment-email');
-const Receipt = require('../models/receipt');
+const { cleanText, logActivity, registrationCounts } = require('../lib/helpers');
 const Event = require('../models/event');
 const User = require('../models/user');
 const Registration = require('../models/registration');
@@ -123,12 +114,7 @@ function readEventFields(body, editing) {
   const date = cleanText(body.date, 60) || startsAt.toUTCString();
   // "Feature this event on the homepage" (the admin form sends true/false)
   const featured = body.featured === true;
-  // Ticket price in won (0 = free). Paid events need payment instructions for the students.
-  const price = body.price === '' || body.price == null ? 0 : Math.floor(Number(body.price));
-  const paymentInfo = cleanText(body.paymentInfo, 500);
-  if (!Number.isFinite(price) || price < 0 || price > 10000000) return { error: 'The ticket price must be a number between 0 and 10,000,000 won.' };
-  if (price > 0 && !paymentInfo) return { error: 'For a paid event, please write the payment details (bank, account number, account holder).' };
-  const fields = { title, category, date, startsAt, endsAt, venue, dept, seats, description, featured, price, paymentInfo: price > 0 ? paymentInfo : '' };
+  const fields = { title, category, date, startsAt, endsAt, venue, dept, seats, description, featured };
   if (image) fields.image = image;
   return { fields };
 }
@@ -195,8 +181,6 @@ router.delete('/events/:id', async (req, res) => {
     const id = String(evt._id);
     // Clean up everything that pointed to this event
     await User.updateMany({}, { $pull: { registered: id, saved: id } });
-    const regIds = await Registration.find({ eventId: id }).distinct('_id');
-    await Receipt.deleteMany({ registration: { $in: regIds } });
     await Registration.deleteMany({ eventId: id });
     await deleteUploadedImage(evt.image);
     logActivity('event_deleted', req.user, `Admin deleted the event "${evt.title}"`, id);
@@ -215,151 +199,15 @@ router.get('/events/:id/attendees', async (req, res) => {
       Registration.find({ eventId: id }).sort({ createdAt: 1 }).lean(),
       User.find({ registered: id }).lean()
     ]);
-    const list = regs.map(r => ({
-      regId: String(r._id), name: r.name, email: r.email, studentId: r.studentId, dept: r.dept, phone: r.phone, note: r.note, registeredAt: r.createdAt,
-      paymentStatus: r.paymentStatus || 'free', amount: r.amount || 0, paymentRef: r.paymentRef || '', paymentNote: r.paymentNote || '',
-      paymentSubmittedAt: r.paymentSubmittedAt || null, paidAt: r.paidAt || null, checkedInAt: r.checkedInAt || null
-    }));
+    const list = regs.map(r => ({ name: r.name, email: r.email, studentId: r.studentId, dept: r.dept, phone: r.phone, note: r.note, registeredAt: r.createdAt }));
     // Older registrations made before the registration form existed
     const withForm = new Set(regs.map(r => String(r.user)));
     users.filter(u => !withForm.has(String(u._id))).forEach(u => list.push({
-      regId: '', name: u.name, email: u.email, studentId: u.studentId, dept: u.dept, phone: u.phone || '', note: '', registeredAt: null,
-      paymentStatus: 'free', amount: 0, paymentRef: '', paymentNote: '', paymentSubmittedAt: null, paidAt: null, checkedInAt: null
+      name: u.name, email: u.email, studentId: u.studentId, dept: u.dept, phone: u.phone || '', note: '', registeredAt: null
     }));
     res.json(list);
   } catch (err) {
     res.status(500).json({ message: 'Could not load attendees.' });
-  }
-});
-
-// =============================================================================
-// PAYMENTS (paid events): see the receipt, then approve or reject
-// =============================================================================
-// { eventId: number of receipts waiting } (badge on each event card)
-router.get('/payments/pending', async (req, res) => {
-  try {
-    const rows = await Registration.aggregate([
-      { $match: { paymentStatus: 'submitted' } },
-      { $group: { _id: '$eventId', count: { $sum: 1 } } }
-    ]);
-    res.json(Object.fromEntries(rows.map(r => [String(r._id), r.count])));
-  } catch (err) {
-    res.status(500).json({ message: 'Could not load payments.' });
-  }
-});
-
-router.get('/registrations/:id/receipt', async (req, res) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Receipt not found.' });
-    const r = await Receipt.findOne({ registration: req.params.id }).sort({ createdAt: -1 });
-    if (!r) return res.status(404).json({ message: 'No receipt uploaded yet.' });
-    res.set('Content-Type', r.contentType);
-    res.set('Cache-Control', 'private, no-store');
-    res.send(r.data);
-  } catch (err) {
-    res.status(500).json({ message: 'Could not load the receipt.' });
-  }
-});
-
-// Body: { action: "approve" | "reject", note }
-router.post('/registrations/:id/payment', async (req, res) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Registration not found.' });
-    const reg = await Registration.findById(req.params.id);
-    if (!reg) return res.status(404).json({ message: 'Registration not found.' });
-    if (!reg.paymentStatus || reg.paymentStatus === 'free') return res.status(400).json({ message: 'This registration is for a free event.' });
-    const action = req.body.action === 'reject' ? 'reject' : 'approve';
-    const evt = mongoose.isValidObjectId(reg.eventId) ? await Event.findById(reg.eventId, 'title date venue').lean() : null;
-    const title = evt ? evt.title : 'the event';
-
-    if (action === 'approve') {
-      reg.paymentStatus = 'paid';
-      reg.paidAt = new Date();
-      reg.paymentNote = undefined;
-    } else {
-      reg.paymentStatus = 'rejected';
-      reg.paymentNote = cleanText(req.body.note, 300) || 'We could not confirm this payment. Please check the amount and the reference code, then upload the receipt again.';
-    }
-    await reg.save();
-    logActivity(action === 'approve' ? 'payment_approved' : 'payment_rejected', req.user,
-      `Admin ${action === 'approve' ? 'approved' : 'rejected'} the payment of ${reg.name || reg.email} for "${title}"`, reg.eventId);
-
-    // Tell the student by email (in the background; the change is saved either way)
-    if (mailerReady() && reg.email) {
-      sendMail({ to: reg.email, ...paymentEmail(action, reg.name, evt, reg.paymentNote) })
-        .catch(err => console.error('Payment email error:', err.message));
-    }
-    res.json({ paymentStatus: reg.paymentStatus, paidAt: reg.paidAt || null, paymentNote: reg.paymentNote || '' });
-  } catch (err) {
-    console.error('Payment decision error:', err.message);
-    res.status(500).json({ message: 'Could not update the payment.' });
-  }
-});
-
-// =============================================================================
-// CHECK-IN AT THE DOOR
-// The QR pass is a link: kduevents.co.kr/verify.html?pass=CODE. The admin
-// scans it with the phone's own camera; verify.html asks the server below.
-// =============================================================================
-async function passDetails(reg) {
-  const evt = mongoose.isValidObjectId(reg.eventId) ? await Event.findById(reg.eventId, 'title date venue startsAt').lean() : null;
-  return {
-    regId: String(reg._id),
-    student: { name: reg.name || reg.email, email: reg.email, studentId: reg.studentId || '', dept: reg.dept || '' },
-    event: evt ? { id: String(evt._id), title: evt.title, date: evt.date, venue: evt.venue } : null,
-    paymentStatus: reg.paymentStatus || 'free',
-    checkedInAt: reg.checkedInAt || null
-  };
-}
-// valid | already | unpaid  (or 404 when the pass doesn't exist / was cancelled)
-const passResult = (d) => (['pending', 'submitted', 'rejected'].includes(d.paymentStatus) ? 'unpaid' : d.checkedInAt ? 'already' : 'valid');
-
-router.get('/verify', async (req, res) => {
-  try {
-    const code = readPassCode(req.query.pass);
-    const reg = code && await Registration.findOne({ passCode: code });
-    if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid. It may have been cancelled, or it is not a KDU Events pass.' });
-    const d = await passDetails(reg);
-    res.json({ result: passResult(d), ...d });
-  } catch (err) {
-    res.status(500).json({ result: 'error', message: 'Could not check the pass. Please try again.' });
-  }
-});
-
-// Body: { pass }  → checks the student in (only a valid, paid-or-free pass)
-router.post('/verify', async (req, res) => {
-  try {
-    const code = readPassCode(req.body.pass);
-    const reg = code && await Registration.findOne({ passCode: code });
-    if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid.' });
-    let d = await passDetails(reg);
-    const result = passResult(d);
-    if (result !== 'valid') return res.status(409).json({ result, ...d });
-    reg.checkedInAt = new Date();
-    await reg.save();
-    d = await passDetails(reg);
-    logActivity('checkin', req.user, `${d.student.name} checked in at "${d.event ? d.event.title : 'an event'}"`, reg.eventId);
-    res.json({ result: 'checked-in', ...d });
-  } catch (err) {
-    res.status(500).json({ result: 'error', message: 'Could not check the student in. Please try again.' });
-  }
-});
-
-// Check in by hand from the participant list (no phone / pass), or undo. Body: { undo }
-router.post('/registrations/:id/checkin', async (req, res) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Registration not found.' });
-    const reg = await Registration.findById(req.params.id);
-    if (!reg) return res.status(404).json({ message: 'Registration not found.' });
-    const undo = req.body.undo === true;
-    if (!undo && ['pending', 'submitted', 'rejected'].includes(reg.paymentStatus)) return res.status(409).json({ message: 'This student has not paid yet.' });
-    reg.checkedInAt = undo ? null : (reg.checkedInAt || new Date());
-    await reg.save();
-    const d = await passDetails(reg);
-    logActivity('checkin', req.user, undo ? `Admin undid the check-in of ${d.student.name}` : `${d.student.name} was checked in by hand at "${d.event ? d.event.title : 'an event'}"`, reg.eventId);
-    res.json({ checkedInAt: reg.checkedInAt || null });
-  } catch (err) {
-    res.status(500).json({ message: 'Could not update the check-in.' });
   }
 });
 

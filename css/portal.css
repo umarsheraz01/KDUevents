@@ -891,41 +891,6 @@ body.no-scroll { overflow: hidden; }
 .notification-card .timestamp { display: block; font-size: 11px; color: #94a3b8; margin-top: 8px; }
 
 .qr-container img { display: block; width: 100%; max-width: 220px; height: auto; }
-/* QR pass messages + "checked in" stamp */
-.qr-msg { font-size: 12px; color: #475569; padding: 30px 12px; margin: 0; max-width: 220px; }
-.qr-checked { margin: 0 auto 12px; max-width: 260px; background: #dcfce7; color: #166534; border-radius: 10px; padding: 8px 10px; font-size: 12px; font-weight: 700; }
-
-/* Paid event, not confirmed yet: payment details inside the dark pass card */
-.pay-box { text-align: left; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
-.pay-status { display: inline-block; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; margin-bottom: 10px; }
-.pay-status.pending { background: #fef3c7; color: #92400e; }
-.pay-status.submitted { background: #dbeafe; color: #1e40af; }
-.pay-status.rejected { background: #fee2e2; color: #991b1b; }
-.pay-amount { font-size: 28px; font-weight: 900; color: #ffffff; margin-bottom: 10px; }
-.pay-row { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
-.pay-row span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; font-weight: 700; }
-.pay-row strong { font-size: 13px; color: #ffffff; white-space: pre-wrap; }
-.pay-ref { font-family: Menlo, Consolas, monospace; font-size: 16px !important; letter-spacing: 0.08em; color: #fde68a !important; }
-.pay-hint { font-size: 12px; color: #cbd5e1; line-height: 1.5; margin: 4px 0 12px; }
-.pay-note { font-size: 12px; color: #fecaca; background: rgba(220, 38, 38, 0.18); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; }
-.pay-upload { width: 100%; }
-.pay-upload:disabled { opacity: 0.6; cursor: wait; }
-.pay-msg { font-size: 12px; color: #bbf7d0; margin: 10px 0 0; }
-.pay-msg.bad { color: #fecaca; }
-
-/* Admin: payment + check-in badges in the participant list */
-.pay-badge { display: inline-block; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
-.pay-badge.free { background: #f1f5f9; color: #475569; }
-.pay-badge.pending { background: #fef3c7; color: #92400e; }
-.pay-badge.submitted { background: #dbeafe; color: #1e40af; }
-.pay-badge.paid { background: #dcfce7; color: #166534; }
-.pay-badge.rejected { background: #fee2e2; color: #991b1b; }
-.pay-badge.in { background: #0b192c; color: #ffffff; }
-.attendee-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; justify-content: flex-end; }
-.attendee-actions button { width: auto; margin-top: 0; padding: 6px 12px; font-size: 11px; border-radius: 8px; }
-.price-chip { display: inline-block; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; margin-left: 6px; }
-.review-badge { display: inline-block; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #dbeafe; color: #1e40af; margin-bottom: 6px; }
-
 .pass-footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 11px; color: #cbd5e1; }
 
 /* ---------- Large tablets / small laptops ---------- */

@@ -213,7 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   <span><i class="fa-solid fa-location-dot"></i> ${esc(e.venue)}</span>
               </div>
               <div class="card-footer-flex">
-                  <span class="spots-left">${Number(e.price) > 0 ? '₩' + Number(e.price).toLocaleString('ko-KR') + ' · ' : ''}${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</span>
+                  <span class="spots-left">${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</span>
                   <a href="login.html?event=${encodeURIComponent(e._id)}" target="_blank" rel="noopener noreferrer" class="view-event-link">${left > 0 ? 'Register' : 'View'} <i class="fa-solid fa-arrow-right"></i></a>
               </div>
           </div>
@@ -492,8 +492,7 @@ document.addEventListener('DOMContentLoaded', () => {
         valid && `<li><i class="fa-regular fa-clock"></i> ${esc(hm(d) + (end && !isNaN(end.getTime()) ? ' – ' + hm(end) : ''))}</li>`,
         e.venue && `<li><i class="fa-solid fa-location-dot"></i> ${esc(e.venue)}</li>`,
         e.dept && `<li><i class="fa-solid fa-building-columns"></i> ${esc(e.dept)}</li>`,
-        `<li><i class="fa-solid fa-users"></i> ${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</li>`,
-        `<li><i class="fa-solid fa-ticket"></i> ${Number(e.price) > 0 ? '₩' + esc(Number(e.price).toLocaleString('ko-KR')) + ' (pay by bank transfer after registering)' : 'Free'}</li>`
+        `<li><i class="fa-solid fa-users"></i> ${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</li>`
       ].filter(Boolean).join('');
     });
     set('featuredRegister', el => { el.href = 'login.html?event=' + encodeURIComponent(e._id); });

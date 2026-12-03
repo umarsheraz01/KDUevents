@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=9">
+  <link rel="stylesheet" href="css/portal.css?v=8">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="student">
@@ -94,7 +94,7 @@
 
           <div class="stats-grid">
             <div class="stat-card"><strong id="statRegisteredCount">0</strong><span>Registered</span></div>
-            <div class="stat-card"><strong id="statAttendedCount">0</strong><span>Attended</span></div>
+            <div class="stat-card"><strong>0</strong><span>Attended</span></div>
             <div class="stat-card"><strong id="statSavedCount">0</strong><span>Saved events</span></div>
           </div>
 
@@ -209,7 +209,6 @@
         <div><span>Venue:</span> <strong id="modalEventVenue"></strong></div>
         <div><span>Department:</span> <strong id="modalEventDept"></strong></div>
         <div><span>Seats:</span> <strong id="modalEventSeats"></strong></div>
-        <div><span>Ticket:</span> <strong id="modalEventPrice"></strong></div>
       </div>
 
       <div class="modal-actions">
@@ -227,26 +226,8 @@
         <span class="eyebrow-red">Official Event Pass</span>
         <h4 id="qrEventTitle">Event Title</h4>
         <p id="qrEventDate" class="sub-date"></p>
-        <!-- The QR pass (free events, or paid events after the payment is confirmed) -->
-        <div id="qrPassBox">
-          <div class="qr-container">
-            <img id="qrPassImg" src="" alt="Event pass QR code">
-            <p id="qrPassMsg" class="qr-msg hidden"></p>
-          </div>
-          <div id="qrChecked" class="qr-checked hidden"></div>
-        </div>
-
-        <!-- Paid event not confirmed yet: how to pay + upload the receipt -->
-        <div id="payBox" class="pay-box hidden">
-          <span id="payStatus" class="pay-status"></span>
-          <div class="pay-amount" id="payAmount"></div>
-          <div class="pay-row"><span>Pay to</span><strong id="payInfo"></strong></div>
-          <div class="pay-row"><span>Transfer memo</span><strong id="payRef" class="pay-ref"></strong></div>
-          <p class="pay-hint" id="payHint"></p>
-          <p class="pay-note hidden" id="payNote"></p>
-          <input type="file" id="payReceiptInput" accept="image/jpeg,image/png,image/webp" class="visually-hidden" onchange="handleReceiptFile(this.files[0])">
-          <button type="button" id="payUploadBtn" class="btn-red pay-upload" onclick="document.getElementById('payReceiptInput').click()">Upload payment receipt</button>
-          <p class="pay-msg hidden" id="payMsg" role="status"></p>
+        <div class="qr-container">
+          <img id="qrPassImg" src="" alt="Event pass QR code">
         </div>
         <div class="pass-footer">
           <span>Holder: <strong id="qrHolderName"></strong></span>
@@ -314,10 +295,9 @@
 
   <!-- JavaScript: server address, then the portal files (order matters) -->
   <script src="js/config.js?v=2"></script>
-  <script src="js/portal/core.js?v=5"></script>        <!-- settings, shared state, helpers -->
+  <script src="js/portal/core.js?v=3"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=4"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=2"></script>  <!-- sidebar, tabs, card buttons -->
-   <script src="js/vendor/qrcode-generator.min.js"></script>  <!-- draws the QR event pass -->
-   <script src="js/portal/student.js?v=9"></script>     <!-- student portal + registration form -->
+   <script src="js/portal/student.js?v=7"></script>     <!-- student portal + registration form -->
 </body>
 </html>
