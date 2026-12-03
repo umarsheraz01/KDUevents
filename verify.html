@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+<!--
+  =============================================================================
+  verify.html — DOOR CHECK FOR QR EVENT PASSES
+  -----------------------------------------------------------------------------
+  Every QR pass is a link to this page: verify.html?pass=<secret code>.
+  At the entrance the admin scans the pass with the phone's normal camera,
+  the link opens here and shows:
+    green  "Valid"            → "Check in" button lets the student in
+    yellow "Already checked in" (the pass was used before)
+    red    "Not paid yet" / "Not valid"
+  Staff sign in once on this phone (the admin account); the sign-in is kept on
+  this device so the next scans open straight away. Students who open their own
+  link just see a reminder to show the code at the entrance.
+  Script: js/portal/verify.js · Styles: css/verify.css
+  =============================================================================
+-->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Check pass - KDU Events</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="css/verify.css">
+</head>
+<body>
+  <header class="vf-header">
+    <a href="index.html" class="vf-brand"><img src="assets/logo.svg" alt="KDU Logo"> KDU <span>EVENTS</span></a>
+    <button type="button" id="vfSignOut" class="vf-link hidden" onclick="doorSignOut()">Sign out</button>
+  </header>
+
+  <main class="vf-main">
+    <!-- Result of the check -->
+    <section id="vfResult" class="vf-card vf-loading">
+      <div class="vf-icon" id="vfIcon">…</div>
+      <h1 id="vfTitle">Checking pass…</h1>
+      <p id="vfText"></p>
+      <dl class="vf-details hidden" id="vfDetails">
+        <div><dt>Student</dt><dd id="vfName"></dd></div>
+        <div><dt>Student ID</dt><dd id="vfStudentId"></dd></div>
+        <div><dt>Department</dt><dd id="vfDept"></dd></div>
+        <div><dt>Event</dt><dd id="vfEvent"></dd></div>
+      </dl>
+      <button type="button" id="vfCheckIn" class="vf-btn hidden" onclick="checkIn()">Check in</button>
+      <p class="vf-hint" id="vfHint"></p>
+    </section>
+
+    <!-- Staff sign-in (shown when this phone isn't signed in yet) -->
+    <section id="vfLogin" class="vf-card hidden">
+      <h1>Staff sign-in</h1>
+      <p>Sign in once with the KDU Events admin account to check passes on this phone.</p>
+      <form id="vfLoginForm" onsubmit="doorSignIn(event)">
+        <label for="vfEmail">Admin email</label>
+        <input type="email" id="vfEmail" required autocomplete="username">
+        <label for="vfPass">Password</label>
+        <input type="password" id="vfPass" required autocomplete="current-password">
+        <p class="vf-error hidden" id="vfLoginError" role="alert"></p>
+        <button type="submit" class="vf-btn" id="vfLoginBtn">Sign in and check pass</button>
+      </form>
+      <p class="vf-hint">Are you a student? This is your event pass: show the QR code at the entrance.</p>
+    </section>
+  </main>
+
+  <script src="js/config.js?v=2"></script>
+  <script src="js/portal/verify.js"></script>
+</body>
+</html>

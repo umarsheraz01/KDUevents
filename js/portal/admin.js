@@ -5,7 +5,7 @@
 //   2. Drawing each admin tab
 //   3. Creating and deleting events
 //   4. Event banner upload (resize, preview, drag & drop)
-//   5. PARTICIPANT LIST + CSV download
+//   5. PARTICIPANT LIST + CSV download + approving payments + check-in by hand
 //   6. Sending updates to students
 // =============================================================================
 
@@ -15,13 +15,16 @@
 async function loadAdminData() {
   if (!isAdmin()) return;
   try {
-    const [summary, students, activity, updates] = await Promise.all([
+    const [summary, students, activity, updates, pending] = await Promise.all([
       apiFetch('/admin/summary'),
       apiFetch('/admin/students'),
       apiFetch('/admin/activity?limit=200'),
       apiFetch('/announcements'),
+      apiFetch('/admin/payments/pending'),
       fetchEvents()
     ]);
+    // { eventId: receipts waiting for approval } (badge on the event cards)
+    adminData.pendingPayments = pending.ok && pending.data && typeof pending.data === 'object' ? pending.data : {};
     if (!isAdmin()) return; // signed out while loading
     if (summary.ok) adminData.summary = summary.data;
     if (students.ok) adminData.students = students.data;
@@ -51,7 +54,8 @@ const ACTIVITY_ICONS = {
   signup: 'user-plus', login: 'log-in', admin_login: 'shield-check', register: 'ticket',
   password_reset_requested: 'mail', password_reset: 'key-round',
   cancel: 'x-circle', save: 'heart', event_created: 'calendar-plus', event_updated: 'image', event_deleted: 'trash-2',
-  update_posted: 'megaphone', update_deleted: 'trash-2'
+  update_posted: 'megaphone', update_deleted: 'trash-2',
+  payment_submitted: 'receipt', payment_approved: 'badge-check', payment_rejected: 'badge-x', payment_expired: 'hourglass', checkin: 'scan-line'
 };
 
 function activityItemHtml(a) {
@@ -66,6 +70,9 @@ function activityItemHtml(a) {
       </div>
     </div>`;
 }
+
+// Receipts waiting for approval for one event
+const reviewCount = (evt) => (adminData.pendingPayments || {})[eventId(evt)] || 0;
 
 // Admin lists show the most recently ADDED event first (a new event appears at the top).
 // Students and the homepage keep "soonest event first".
@@ -115,7 +122,7 @@ function renderAdminEvents() {
       const fid = escapeHtml(eventId(featured));
       spot.innerHTML = featuredSpotlightHtml(featured, `
         <button type="button" class="btn-gray flex-center" data-action="edit-event" data-id="${fid}"><i data-lucide="pencil"></i> Edit</button>
-        <button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendees</button>
+        <button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendees${reviewCount(featured) ? ` (${reviewCount(featured)} to check)` : ''}</button>
         <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${fid}"><i data-lucide="trash-2"></i> Delete</button>`);
     } else {
       spot.innerHTML = emptyState('No featured event. Edit an upcoming event and tick "Feature this event on the homepage" to make it the main event.');
@@ -142,7 +149,8 @@ function renderAdminEvents() {
       <div class="stat-card admin-event-card">
         <div class="admin-event-img"><img src="${escapeHtml(imageUrl(evt.image))}" alt="${escapeHtml(evt.title)}" loading="lazy"></div>
         ${evt.featured ? '<span class="featured-badge">★ Featured on homepage</span>' : ''}
-        <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
+        ${reviewCount(evt) ? `<span class="review-badge">${reviewCount(evt)} payment${reviewCount(evt) === 1 ? '' : 's'} to check</span><br>` : ''}
+        <span class="eyebrow-red">${escapeHtml(evt.category)}</span>${isPaid(evt) ? `<span class="price-chip">${escapeHtml(formatPrice(evt))}</span>` : ''}
         <h3>${escapeHtml(evt.title)}</h3>
         <p class="admin-event-meta">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
         <div class="capacity-top"><span>Registered</span><span>${taken}/${total}</span></div>
@@ -250,6 +258,9 @@ function startEditEvent(id) {
   document.getElementById("evSeats").value = evt.seats || '';
   document.getElementById("evDescription").value = evt.description || '';
   document.getElementById("evFeatured").checked = !!evt.featured;
+  document.getElementById("evPrice").value = Number(evt.price) || '';
+  document.getElementById("evPaymentInfo").value = evt.paymentInfo || '';
+  togglePaymentInfo();
   showCurrentPoster();
 
   document.getElementById("adminEventFormTitle").textContent = `Edit event: ${evt.title}`;
@@ -261,9 +272,18 @@ function startEditEvent(id) {
   document.getElementById("evTitle").focus({ preventScroll: true });
 }
 
+// Payment details are only needed (and shown) when the ticket price is above 0
+function togglePaymentInfo() {
+  const paid = Number(document.getElementById("evPrice").value) > 0;
+  document.getElementById("evPaymentInfoGroup").classList.toggle("hidden", !paid);
+  document.getElementById("evPaymentInfo").required = paid;
+}
+document.addEventListener('DOMContentLoaded', () => { if (document.getElementById("evPrice")) togglePaymentInfo(); });
+
 function cancelEditEvent() {
   editingEvent = null;
   document.getElementById("adminEventForm").reset();
+  togglePaymentInfo();
   clearBanner();
   document.getElementById("adminEventError").classList.add("hidden");
   document.getElementById("adminEventFormTitle").textContent = "Create a new event";
@@ -331,7 +351,9 @@ async function handleSaveEvent(e) {
     seats: document.getElementById("evSeats").value,
     image: document.getElementById("evImage").value.trim(),
     description: document.getElementById("evDescription").value.trim(),
-    featured: document.getElementById("evFeatured").checked
+    featured: document.getElementById("evFeatured").checked,
+    price: Number(document.getElementById("evPrice").value) || 0,
+    paymentInfo: document.getElementById("evPaymentInfo").value.trim()
   };
 
   const btn = document.getElementById("adminEventSubmit");
@@ -528,28 +550,115 @@ async function openAttendeesModal(id) {
     const { ok, data } = await apiFetch(`/admin/events/${encodeURIComponent(id)}/attendees`);
     if (!ok) { list.innerHTML = emptyState(data.message || "Couldn't load the participant list."); return; }
     attendeesCache.list = data;
-    const total = Number(evt.seats) || 0;
-    document.getElementById("attendeesCount").textContent = `${data.length} of ${total} seats taken`;
-    document.getElementById("attendeesCsvBtn").disabled = !data.length;
-    list.innerHTML = data.length ? data.map((st, i) => `
-      <div class="attendee-row">
-        <span class="attendee-num">${i + 1}</span>
-        <div class="attendee-main">
-          <strong>${escapeHtml(st.name || st.email)}</strong>
-          <span>${escapeHtml(st.email)}${st.studentId ? ' • ' + escapeHtml(st.studentId) : ''}</span>
-          ${st.note ? `<em class="attendee-note">“${escapeHtml(st.note)}”</em>` : ''}
-        </div>
-        <div class="attendee-side">
-          <span class="attendee-dept">${escapeHtml(st.dept || '')}</span>
-          ${st.phone ? `<span class="attendee-phone">${escapeHtml(st.phone)}</span>` : ''}
-          ${st.registeredAt ? `<span class="attendee-time">${escapeHtml(formatDateTime(st.registeredAt))}</span>` : ''}
-        </div>
-      </div>`).join('') : emptyState("No students have registered yet.");
-    refreshIcons();
+    renderAttendees();
   } catch (e) {
     list.innerHTML = emptyState("Couldn't reach the server.");
   }
 }
+
+const PAY_LABELS = { free: 'Free', pending: 'Awaiting payment', submitted: 'Receipt to check', paid: 'Paid', rejected: 'Payment rejected' };
+
+// Draws the participant list: payment status (paid events) + check-in, with buttons
+function renderAttendees() {
+  const { event: evt, list: data } = attendeesCache;
+  const list = document.getElementById("attendeesList");
+  if (!evt || !list) return;
+  const total = Number(evt.seats) || 0;
+  const came = data.filter(st => st.checkedInAt).length;
+  const toCheck = data.filter(st => st.paymentStatus === 'submitted').length;
+  document.getElementById("attendeesCount").textContent = `${data.length} of ${total} seats taken • ${came} checked in`
+    + (isPaid(evt) ? ` • ${data.filter(st => st.paymentStatus === 'paid').length} paid${toCheck ? ` • ${toCheck} receipt${toCheck === 1 ? '' : 's'} to check` : ''}` : '');
+  document.getElementById("attendeesCsvBtn").disabled = !data.length;
+  // Receipts to check first, then everyone else in registration order
+  const rows = data.map((st, i) => ({ st, n: i + 1 })).sort((a, b) => (b.st.paymentStatus === 'submitted') - (a.st.paymentStatus === 'submitted'));
+  list.innerHTML = rows.length ? rows.map(({ st, n }) => {
+    const reg = escapeHtml(st.regId || '');
+    const unpaid = ['pending', 'submitted', 'rejected'].includes(st.paymentStatus);
+    const buttons = !st.regId ? '' : [
+      ['submitted', 'rejected'].includes(st.paymentStatus) ? `<button type="button" class="btn-gray" data-att="receipt" data-reg="${reg}">View receipt</button>` : '',
+      unpaid ? `<button type="button" class="btn-primary" data-att="approve" data-reg="${reg}">Approve payment</button>` : '',
+      st.paymentStatus === 'submitted' ? `<button type="button" class="btn-danger" data-att="reject" data-reg="${reg}">Reject</button>` : '',
+      !unpaid && !st.checkedInAt ? `<button type="button" class="btn-gray" data-att="checkin" data-reg="${reg}">Check in</button>` : '',
+      st.checkedInAt ? `<button type="button" class="link-btn" data-att="undo" data-reg="${reg}">Undo check-in</button>` : ''
+    ].join('');
+    return `
+      <div class="attendee-row">
+        <span class="attendee-num">${n}</span>
+        <div class="attendee-main">
+          <strong>${escapeHtml(st.name || st.email)}</strong>
+          <span>${escapeHtml(st.email)}${st.studentId ? ' • ' + escapeHtml(st.studentId) : ''}${st.paymentRef ? ' • memo ' + escapeHtml(st.paymentRef) : ''}</span>
+          ${st.note ? `<em class="attendee-note">“${escapeHtml(st.note)}”</em>` : ''}
+        </div>
+        <div class="attendee-side">
+          <span>
+            ${isPaid(evt) || st.paymentStatus !== 'free' ? `<span class="pay-badge ${escapeHtml(st.paymentStatus)}">${escapeHtml(PAY_LABELS[st.paymentStatus] || st.paymentStatus)}</span>` : ''}
+            ${st.checkedInAt ? `<span class="pay-badge in">✓ In ${escapeHtml(new Date(st.checkedInAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}</span>` : ''}
+          </span>
+          <span class="attendee-dept">${escapeHtml(st.dept || '')}</span>
+          ${st.phone ? `<span class="attendee-phone">${escapeHtml(st.phone)}</span>` : ''}
+          ${st.registeredAt ? `<span class="attendee-time">${escapeHtml(formatDateTime(st.registeredAt))}</span>` : ''}
+          ${buttons ? `<div class="attendee-actions">${buttons}</div>` : ''}
+        </div>
+      </div>`;
+  }).join('') : emptyState("No students have registered yet.");
+  refreshIcons();
+}
+
+// Buttons in the participant list
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-att]');
+  if (!btn) return;
+  const regId = btn.dataset.reg;
+  const st = attendeesCache.list.find(x => x.regId === regId);
+  if (!st) return;
+  const action = btn.dataset.att;
+
+  // View the receipt (the image needs the admin login, so it is fetched, then opened)
+  if (action === 'receipt') {
+    const win = window.open('', '_blank');
+    try {
+      const res = await fetch(`${API_BASE}/admin/registrations/${encodeURIComponent(regId)}/receipt`, { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) { if (win) win.close(); return showToast("Couldn't open the receipt.", true); }
+      const url = URL.createObjectURL(await res.blob());
+      if (win) win.location.href = url; else window.open(url, '_blank');
+    } catch (err) {
+      if (win) win.close();
+      showToast("Couldn't reach the server.", true);
+    }
+    return;
+  }
+
+  let body, path;
+  if (action === 'approve') {
+    if (!confirm(`Approve the payment of ${st.name || st.email}${st.paymentRef ? ` (memo ${st.paymentRef})` : ''}? Their QR pass will appear and they will get an email.`)) return;
+    path = 'payment'; body = { action: 'approve' };
+  } else if (action === 'reject') {
+    const note = prompt(`Why can't this payment be confirmed? ${st.name || st.email} will see this message.`, 'The amount or the transfer memo does not match. Please check and upload the receipt again.');
+    if (note === null) return;
+    path = 'payment'; body = { action: 'reject', note };
+  } else if (action === 'checkin' || action === 'undo') {
+    if (action === 'undo' && !confirm(`Undo the check-in of ${st.name || st.email}?`)) return;
+    path = 'checkin'; body = { undo: action === 'undo' };
+  } else return;
+
+  btn.disabled = true;
+  try {
+    const { ok, data } = await apiFetch(`/admin/registrations/${encodeURIComponent(regId)}/${path}`, { method: 'POST', body: JSON.stringify(body) });
+    if (!ok) return showToast(data.message || "Couldn't save the change.", true);
+    if (path === 'payment') {
+      st.paymentStatus = data.paymentStatus; st.paidAt = data.paidAt; st.paymentNote = data.paymentNote;
+      showToast(data.paymentStatus === 'paid' ? 'Payment approved. The student\'s pass is ready.' : 'Payment rejected. The student was told why.');
+      apiFetch('/admin/payments/pending').then(r => { if (r.ok) { adminData.pendingPayments = r.data; renderAdminEvents(); refreshIcons(); } });
+    } else {
+      st.checkedInAt = data.checkedInAt;
+    }
+    renderAttendees();
+  } catch (err) {
+    showToast("Couldn't reach the server. Please try again.", true);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 // Download the participant list as a CSV file (opens in Excel / Google Sheets)
 function downloadAttendeesCsv() {
@@ -560,8 +669,9 @@ function downloadAttendeesCsv() {
     if (/^[=+\-@]/.test(t)) t = "'" + t; // stop spreadsheet formulas
     return '"' + t.replace(/"/g, '""') + '"';
   };
-  const rows = [["#", "Name", "Email", "Student ID", "Department", "Phone", "Note", "Registered at"]];
-  list.forEach((st, i) => rows.push([i + 1, st.name, st.email, st.studentId, st.dept, st.phone, st.note, st.registeredAt ? formatDateTime(st.registeredAt) : '']));
+  const rows = [["#", "Name", "Email", "Student ID", "Department", "Phone", "Note", "Registered at", "Payment", "Amount (KRW)", "Transfer memo", "Paid at", "Checked in at"]];
+  list.forEach((st, i) => rows.push([i + 1, st.name, st.email, st.studentId, st.dept, st.phone, st.note, st.registeredAt ? formatDateTime(st.registeredAt) : '',
+    PAY_LABELS[st.paymentStatus] || st.paymentStatus || '', st.amount || '', st.paymentRef || '', st.paidAt ? formatDateTime(st.paidAt) : '', st.checkedInAt ? formatDateTime(st.checkedInAt) : '']));
   const csv = '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
