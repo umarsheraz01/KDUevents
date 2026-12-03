@@ -27,17 +27,25 @@ router.post('/register', async (req, res) => {
     const name = cleanText(req.body.name, 100);
     const email = cleanText(req.body.email, 200).toLowerCase();
     const password = String(req.body.password || '');
-    const studentId = cleanText(req.body.studentId, 50);
+    // Student ID: spaces removed; one account per student ID (checked below)
+    const studentId = cleanText(req.body.studentId, 50).replace(/\s+/g, '');
     const dept = cleanText(req.body.dept, 100);
 
     if (!name) return res.status(400).json({ message: 'Please enter your full name.' });
     if (!EMAIL_RE.test(email)) return res.status(400).json({ message: 'Please enter a valid email address.' });
+    if (!studentId) return res.status(400).json({ message: 'Please enter your student ID.' });
+    if (!/^[A-Za-z0-9-]{4,20}$/.test(studentId)) return res.status(400).json({ message: 'Please enter a valid student ID (letters and numbers only).' });
     if (password.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters.' });
     if (email === ADMIN_EMAIL) return res.status(400).json({ message: 'This email cannot be used for a student account.' });
     if (!dbOnline()) return res.status(503).json({ message: 'Registration is temporarily unavailable. Please try again shortly.' });
 
     if (await User.exists({ email })) {
       return res.status(409).json({ message: 'An account with this email already exists. Please sign in.' });
+    }
+    // Only one account per student ID (ignoring upper/lower case and spaces)
+    const sameId = new RegExp('^\\s*' + studentId.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&') + '\\s*$', 'i');
+    if (await User.exists({ studentId: sameId })) {
+      return res.status(409).json({ message: 'An account with this student ID already exists. If it is yours, please sign in (or use "Forgot password?").' });
     }
 
     const user = await User.create({ name, email, password: hashPassword(password), role: 'student', studentId, dept, lastLoginAt: new Date(), loginCount: 1 });

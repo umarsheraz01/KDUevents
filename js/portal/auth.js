@@ -200,6 +200,7 @@ async function handleAuthAction(e) {
     const dept = document.getElementById("regDept").value;
     const confirmPass = document.getElementById("authPassConfirm").value;
     if (!name) return showAuthError("Please enter your full name.");
+    if (!studentId) return showAuthError("Please enter your student ID.");
     if (password.length < 6) return showAuthError("Password must be at least 6 characters.");
     if (password !== confirmPass) return showAuthError("The two passwords don't match. Please type the same password in both boxes.");
     body = { name, email, password, studentId, dept };
