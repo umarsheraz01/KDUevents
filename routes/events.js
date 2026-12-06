@@ -5,6 +5,8 @@
 // GET    /api/events/past?limit=3     events that are over, newest first (public; the archive)
 // POST   /api/events/:id/register     submit the registration form (signed-in students)
 // DELETE /api/events/:id/register     cancel a registration (signed-in students)
+// GET    /api/events/me/registrations the student's registrations + check-in times
+// GET    /api/events/:id/pass         the student's QR event pass for one event
 // =============================================================================
 const express = require('express');
 const mongoose = require('mongoose');
@@ -12,7 +14,7 @@ const router = express.Router();
 
 const { dbOnline, STARTER_EVENTS, PAST_EVENTS } = require('../lib/db');
 const { requireAuth, publicUser } = require('../lib/auth');
-const { cleanText, logActivity, registrationCounts, eventsWithCounts } = require('../lib/helpers');
+const { cleanText, logActivity, registrationCounts, eventsWithCounts, newPassCode } = require('../lib/helpers');
 const Event = require('../models/event');
 const Registration = require('../models/registration');
 
@@ -85,7 +87,7 @@ router.post('/:id/register', requireAuth, async (req, res) => {
     }
 
     // Save the form + add the event to the student's list
-    await Registration.create({ eventId: id, user: user._id, name, email: user.email, studentId, dept, phone, note });
+    await Registration.create({ eventId: id, user: user._id, name, email: user.email, studentId, dept, phone, note, passCode: newPassCode() });
     user.registered = [...new Set([...(user.registered || []), id])];
     // Remember details so the form is pre-filled next time
     if (!user.studentId) user.studentId = studentId;
@@ -99,6 +101,40 @@ router.post('/:id/register', requireAuth, async (req, res) => {
     if (err && err.code === 11000) return res.status(409).json({ message: 'You are already registered for this event.' });
     console.error('Register for event error:', err.message);
     res.status(500).json({ message: 'Could not complete your registration. Please try again.' });
+  }
+});
+
+// ---- 2b. The student's registrations (check-in times) ----------------------------
+// GET /api/events/me/registrations → [{ eventId, checkedInAt }]  (Overview "Attended" count)
+router.get('/me/registrations', requireAuth, async (req, res) => {
+  if (req.user.role === 'admin') return res.json([]);
+  try {
+    const regs = await Registration.find({ user: req.user._id }, 'eventId checkedInAt').lean();
+    res.json(regs.map(r => ({ eventId: r.eventId, checkedInAt: r.checkedInAt || null })));
+  } catch (err) {
+    res.status(500).json({ message: 'Could not load your registrations.' });
+  }
+});
+
+// ---- 2c. The QR event pass ------------------------------------------------------
+// GET /api/events/:id/pass → { pass: "<secret code>", checkedInAt }
+// The page turns the code into a QR link to verify.html. Registrations made
+// before passes existed get their code (and, if very old, their record) here.
+router.get('/:id/pass', requireAuth, async (req, res) => {
+  if (req.user.role === 'admin') return res.status(403).json({ message: 'The admin account has no event passes.' });
+  try {
+    const user = req.user;
+    const id = String(req.params.id);
+    let reg = await Registration.findOne({ eventId: id, user: user._id });
+    if (!reg && (user.registered || []).includes(id)) {
+      reg = await Registration.create({ eventId: id, user: user._id, name: user.name, email: user.email, studentId: user.studentId, dept: user.dept, phone: user.phone });
+    }
+    if (!reg) return res.status(404).json({ message: 'You are not registered for this event.' });
+    if (!reg.passCode) { reg.passCode = newPassCode(); await reg.save(); }
+    res.json({ pass: reg.passCode, checkedInAt: reg.checkedInAt || null });
+  } catch (err) {
+    console.error('Event pass error:', err.message);
+    res.status(500).json({ message: 'Could not load your pass. Please try again.' });
   }
 });
 

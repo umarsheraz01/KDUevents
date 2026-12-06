@@ -14,7 +14,13 @@ const registrationSchema = new mongoose.Schema({
   studentId: { type: String, trim: true },
   dept: { type: String, trim: true },
   phone: { type: String, trim: true },
-  note: { type: String, trim: true }   // optional message for the organizer
+  note: { type: String, trim: true },  // optional message for the organizer
+
+  // QR EVENT PASS: a random secret code inside the pass's QR link
+  // (kduevents.co.kr/verify.html?pass=<code>). The door check looks it up here,
+  // so a made-up code never matches.
+  passCode: { type: String, index: { unique: true, sparse: true } },
+  checkedInAt: Date                     // when the student was let in at the door (empty = not yet)
 }, { timestamps: true });
 
 // A student can register for the same event only once

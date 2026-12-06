@@ -4,7 +4,7 @@
 //   1. Event cards and lists (Overview, Discover, My events, Passes, Saved)
 //   2. Event details pop-up + Register / Cancel / Save buttons
 //   3. EVENT REGISTRATION FORM
-//   4. QR event pass
+//   4. QR event pass (scanned at the door → verify.html)
 //   5. Notifications (updates from the admin + the bell badge)
 // =============================================================================
 
@@ -108,6 +108,7 @@ function renderUserLists() {
   const savedCount = document.getElementById("statSavedCount");
   const subText = document.getElementById("overviewSubText");
   if (regCount) regCount.innerText = registered.length;
+  loadAttendance();
   if (savedCount) savedCount.innerText = saved.length;
   if (subText) subText.innerText = `You have ${registered.length} upcoming event${registered.length === 1 ? '' : 's'} and ${announcements.length} campus update${announcements.length === 1 ? '' : 's'}.`;
 
@@ -272,19 +273,62 @@ function closeEventDetailModal() {
 // =============================================================================
 // 4. QR EVENT PASS
 // =============================================================================
-// QR PASS MODAL (unique code per user + event)
-function openQrModal(id) {
+// QR PASS
+// The server gives each registration a secret code (GET /api/events/:id/pass).
+// The QR holds a link: <site>/verify.html?pass=<code>. At the door the admin scans
+// it with the phone's camera and checks the student in (verify.html).
+// The QR is drawn here in the page (js/vendor/qrcode-generator.min.js).
+let qrEventId = null;
+
+function drawPassQr(link) {
+  const qr = qrcode(0, 'M');      // size chosen automatically, medium error correction
+  qr.addData(link);
+  qr.make();
+  return qr.createDataURL(8, 2);  // 8px per square, 2-square white border
+}
+
+async function openQrModal(id) {
   const evt = findEvent(id);
   if (!evt || !activeUser) return;
-  const code = `KDU-PASS|${eventId(evt)}|${activeUser.email}`;
-
+  qrEventId = id;
+  const img = document.getElementById("qrPassImg");
+  const msg = document.getElementById("qrPassMsg");
+  const checked = document.getElementById("qrChecked");
   document.getElementById("qrEventTitle").innerText = evt.title;
   document.getElementById("qrEventDate").innerText = evt.date;
   document.getElementById("qrHolderName").innerText = activeUser.name || activeUser.email;
   document.getElementById("qrHolderId").innerText = activeUser.studentId || '—';
-  document.getElementById("qrPassImg").src =
-    `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(code)}`;
+  img.classList.add("hidden");
+  checked.classList.add("hidden");
+  msg.textContent = "Loading your pass…";
+  msg.classList.remove("hidden");
   document.getElementById("qrModal").classList.remove("hidden");
+
+  try {
+    const { ok, data } = await apiFetch(`/events/${encodeURIComponent(id)}/pass`);
+    if (qrEventId !== id) return;                      // another pass was opened meanwhile
+    if (!ok || !data.pass) { msg.textContent = data.message || "Couldn't load your pass. Please try again."; return; }
+    const link = new URL('verify.html', window.location.href).href + '?pass=' + encodeURIComponent(data.pass);
+    img.src = drawPassQr(link);
+    img.classList.remove("hidden");
+    msg.classList.add("hidden");
+    checked.classList.toggle("hidden", !data.checkedInAt);
+    checked.textContent = data.checkedInAt ? `✓ Checked in ${formatDateTime(data.checkedInAt)}` : '';
+  } catch (err) {
+    msg.textContent = "Couldn't reach the server. Please try again.";
+  }
+}
+
+// ATTENDED COUNT (Overview): events where the student was checked in at the door
+let attendanceLoadedAt = 0;
+async function loadAttendance() {
+  if (!activeUser || isAdmin() || Date.now() - attendanceLoadedAt < 60 * 1000) return;
+  attendanceLoadedAt = Date.now();
+  try {
+    const { ok, data } = await apiFetch('/events/me/registrations');
+    const el = document.getElementById("statAttendedCount");
+    if (ok && Array.isArray(data) && el) el.textContent = data.filter(r => r.checkedInAt).length;
+  } catch (e) { /* keep the old number */ }
 }
 
 function closeQrModal() {

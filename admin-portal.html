@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal - Admin</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=8">
+  <link rel="stylesheet" href="css/portal.css?v=11">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="admin">
@@ -259,6 +259,7 @@
               <option value="register">Registrations</option>
               <option value="cancel">Cancellations</option>
               <option value="save">Saved events</option>
+              <option value="checkin">Check-ins</option>
               <option value="admin">Admin actions</option>
             </select>
             <button type="button" onclick="loadAdminData()" class="btn-gray flex-center"><i data-lucide="refresh-cw"></i> Refresh</button>
@@ -309,8 +310,14 @@
       <p class="attendees-sub" id="attendeesSub"></p>
       <div class="attendees-toolbar">
         <span id="attendeesCount" class="muted-count"></span>
-        <button type="button" id="attendeesCsvBtn" class="btn-gray flex-center" onclick="downloadAttendeesCsv()" disabled><i data-lucide="download"></i> Download CSV</button>
+        <div class="attendees-tools">
+          <!-- Show one department's list (and download only that one) -->
+          <select id="attendeesDept" onchange="renderAttendees()" aria-label="Department"></select>
+          <button type="button" id="attendeesCsvBtn" class="btn-gray flex-center" onclick="downloadAttendeesCsv()" disabled><i data-lucide="download"></i> Download CSV</button>
+        </div>
       </div>
+      <!-- Attendance per department: registered / checked in (click a row to show only that department) -->
+      <div id="attendeesDeptSummary" class="dept-summary"></div>
       <div id="attendeesList" class="attendees-list"></div>
     </div>
   </div>
@@ -323,6 +330,6 @@
   <script src="js/portal/core.js?v=3"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=5"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=5"></script>  <!-- sidebar, tabs, card buttons -->
-  <script src="js/portal/admin.js?v=10"></script>       <!-- admin portal + participant list -->
+  <script src="js/portal/admin.js?v=12"></script>       <!-- admin portal + participant list -->
 </body>
 </html>

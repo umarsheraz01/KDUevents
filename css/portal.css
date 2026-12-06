@@ -1791,3 +1791,34 @@ a.sidebar-brand:hover .brand-title { opacity: 0.85; }
 
 .admin-event-panel-editing { box-shadow: 0 0 0 2px #0056b3; }
 .admin-card-actions [data-action="delete-event"] { grid-column: 1 / -1; }
+
+/* =============================================================================
+   QR PASS + CHECK-IN BY DEPARTMENT
+   ============================================================================= */
+/* Student pass: loading / error text and the "checked in" stamp */
+.qr-msg { font-size: 12px; color: #475569; padding: 30px 12px; margin: 0; max-width: 220px; }
+.qr-checked { margin: 0 auto 12px; max-width: 260px; background: #dcfce7; color: #166534; border-radius: 10px; padding: 8px 10px; font-size: 12px; font-weight: 700; }
+
+/* Admin participant list: department filter, attendance table, headings, check-in */
+.attendees-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.attendees-tools select { padding: 9px 12px; font-size: 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; color: #0f172a; max-width: 260px; }
+.dept-summary { margin: 4px 0 14px; }
+.dept-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dept-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; font-weight: 700; padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }
+.dept-table td { padding: 8px; border-bottom: 1px solid #f1f5f9; color: #0f172a; }
+.dept-table tbody tr { cursor: pointer; }
+.dept-table tbody tr:hover { background: #f8fafc; }
+.dept-table tbody tr.active { background: #eff6ff; }
+.dept-table td:first-child { font-weight: 700; }
+.dept-table td:last-child { display: flex; align-items: center; gap: 8px; }
+.dept-bar { flex: 1; min-width: 60px; height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+.dept-bar div { height: 100%; background: #16a34a; border-radius: 999px; }
+.dept-table td:last-child span { font-weight: 700; color: #166534; min-width: 34px; text-align: right; }
+.dept-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 14px 0 4px; padding: 8px 10px; background: #f1f5f9; border-radius: 8px; font-size: 12px; font-weight: 800; color: #0b192c; }
+.dept-heading span { font-size: 11px; font-weight: 600; color: #64748b; }
+.in-badge { display: inline-block; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #0b192c; color: #ffffff; }
+.att-btn { width: auto; margin-top: 4px; padding: 6px 12px; font-size: 11px; border-radius: 8px; }
+@media (max-width: 640px) {
+  .dept-table th:nth-child(2), .dept-table td:nth-child(2) { display: none; }
+  .attendees-tools select { max-width: 100%; }
+}

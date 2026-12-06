@@ -5,7 +5,7 @@
 //   2. Drawing each admin tab
 //   3. Creating and deleting events
 //   4. Event banner upload (resize, preview, drag & drop)
-//   5. PARTICIPANT LIST + CSV download
+//   5. PARTICIPANT LIST + CSV download, by department, with check-in
 //   6. Sending updates to students
 // =============================================================================
 
@@ -51,7 +51,7 @@ const ACTIVITY_ICONS = {
   signup: 'user-plus', login: 'log-in', admin_login: 'shield-check', register: 'ticket',
   password_reset_requested: 'mail', password_reset: 'key-round',
   cancel: 'x-circle', save: 'heart', event_created: 'calendar-plus', event_updated: 'image', event_deleted: 'trash-2',
-  update_posted: 'megaphone', update_deleted: 'trash-2'
+  update_posted: 'megaphone', update_deleted: 'trash-2', checkin: 'scan-line'
 };
 
 function activityItemHtml(a) {
@@ -528,45 +528,141 @@ async function openAttendeesModal(id) {
     const { ok, data } = await apiFetch(`/admin/events/${encodeURIComponent(id)}/attendees`);
     if (!ok) { list.innerHTML = emptyState(data.message || "Couldn't load the participant list."); return; }
     attendeesCache.list = data;
-    const total = Number(evt.seats) || 0;
-    document.getElementById("attendeesCount").textContent = `${data.length} of ${total} seats taken`;
-    document.getElementById("attendeesCsvBtn").disabled = !data.length;
-    list.innerHTML = data.length ? data.map((st, i) => `
+    document.getElementById("attendeesDept").value = 'all';
+    renderAttendees();
+  } catch (e) {
+    list.innerHTML = emptyState("Couldn't reach the server.");
+  }
+}
+
+const NO_DEPT = 'No department';
+const deptOf = (st) => (st.dept || '').trim() || NO_DEPT;
+const shortTime = (v) => new Date(v).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+// Draws the participant list: attendance per department, then the students
+// (grouped by department), each with Check in / Undo.
+function renderAttendees() {
+  const { event: evt, list: data } = attendeesCache;
+  const box = document.getElementById("attendeesList");
+  if (!evt || !box) return;
+  const select = document.getElementById("attendeesDept");
+  const chosen = select.value || 'all';
+
+  // Departments in this event, A–Z
+  const depts = {};
+  data.forEach(st => {
+    const d = deptOf(st);
+    depts[d] = depts[d] || { registered: 0, came: 0 };
+    depts[d].registered++;
+    if (st.checkedInAt) depts[d].came++;
+  });
+  const names = Object.keys(depts).sort((a, b) => (a === NO_DEPT) - (b === NO_DEPT) || a.localeCompare(b));
+  select.innerHTML = `<option value="all">All departments (${data.length})</option>` +
+    names.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)} (${depts[d].registered})</option>`).join('');
+  select.value = names.includes(chosen) ? chosen : 'all';
+  const dept = select.value;
+
+  const total = Number(evt.seats) || 0;
+  const came = data.filter(st => st.checkedInAt).length;
+  document.getElementById("attendeesCount").textContent = `${data.length} of ${total} seats taken • ${came} checked in`;
+
+  // Attendance per department (click a row to show only that department)
+  document.getElementById("attendeesDeptSummary").innerHTML = names.length ? `
+    <table class="dept-table">
+      <thead><tr><th>Department</th><th>Registered</th><th>Checked in</th><th>Attendance</th></tr></thead>
+      <tbody>${names.map(d => {
+        const r = depts[d], pct = r.registered ? Math.round(r.came / r.registered * 100) : 0;
+        return `<tr class="${d === dept ? 'active' : ''}" data-dept="${escapeHtml(d)}">
+          <td>${escapeHtml(d)}</td><td>${r.registered}</td><td>${r.came}</td>
+          <td><div class="dept-bar"><div style="width:${pct}%"></div></div><span>${pct}%</span></td></tr>`;
+      }).join('')}</tbody>
+    </table>` : '';
+
+  const shown = data.map((st, i) => ({ st, n: i + 1 })).filter(({ st }) => dept === 'all' || deptOf(st) === dept);
+  document.getElementById("attendeesCsvBtn").disabled = !shown.length;
+  if (!shown.length) { box.innerHTML = emptyState("No students have registered yet."); return; }
+
+  const row = ({ st, n }) => `
       <div class="attendee-row">
-        <span class="attendee-num">${i + 1}</span>
+        <span class="attendee-num">${n}</span>
         <div class="attendee-main">
           <strong>${escapeHtml(st.name || st.email)}</strong>
           <span>${escapeHtml(st.email)}${st.studentId ? ' • ' + escapeHtml(st.studentId) : ''}</span>
           ${st.note ? `<em class="attendee-note">“${escapeHtml(st.note)}”</em>` : ''}
         </div>
         <div class="attendee-side">
-          <span class="attendee-dept">${escapeHtml(st.dept || '')}</span>
+          ${st.checkedInAt ? `<span class="in-badge">✓ In ${escapeHtml(shortTime(st.checkedInAt))}</span>` : ''}
           ${st.phone ? `<span class="attendee-phone">${escapeHtml(st.phone)}</span>` : ''}
           ${st.registeredAt ? `<span class="attendee-time">${escapeHtml(formatDateTime(st.registeredAt))}</span>` : ''}
+          ${st.regId ? (st.checkedInAt
+            ? `<button type="button" class="link-btn" data-att="undo" data-reg="${escapeHtml(st.regId)}">Undo check-in</button>`
+            : `<button type="button" class="btn-gray att-btn" data-att="checkin" data-reg="${escapeHtml(st.regId)}">Check in</button>`) : ''}
         </div>
-      </div>`).join('') : emptyState("No students have registered yet.");
-    refreshIcons();
-  } catch (e) {
-    list.innerHTML = emptyState("Couldn't reach the server.");
-  }
+      </div>`;
+
+  // One heading per department (when all departments are shown)
+  const groups = dept === 'all' ? names : [dept];
+  box.innerHTML = groups.map(d => {
+    const rows = shown.filter(({ st }) => deptOf(st) === d);
+    if (!rows.length) return '';
+    return `<h4 class="dept-heading">${escapeHtml(d)} <span>${depts[d].came} of ${depts[d].registered} checked in</span></h4>` + rows.map(row).join('');
+  }).join('');
+  refreshIcons();
 }
 
-// Download the participant list as a CSV file (opens in Excel / Google Sheets)
+// Click a department row → show only that department
+document.addEventListener('click', (e) => {
+  const tr = e.target.closest('#attendeesDeptSummary tr[data-dept]');
+  if (!tr) return;
+  const select = document.getElementById("attendeesDept");
+  select.value = select.value === tr.dataset.dept ? 'all' : tr.dataset.dept;
+  renderAttendees();
+});
+
+// Check in by hand (no phone) or undo
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-att]');
+  if (!btn) return;
+  const st = attendeesCache.list.find(x => x.regId === btn.dataset.reg);
+  if (!st) return;
+  const undo = btn.dataset.att === 'undo';
+  if (undo && !confirm(`Undo the check-in of ${st.name || st.email}?`)) return;
+  btn.disabled = true;
+  try {
+    const { ok, data } = await apiFetch(`/admin/registrations/${encodeURIComponent(st.regId)}/checkin`, { method: 'POST', body: JSON.stringify({ undo }) });
+    if (!ok) return showToast(data.message || "Couldn't update the check-in.", true);
+    st.checkedInAt = data.checkedInAt;
+    renderAttendees();
+  } catch (err) {
+    showToast("Couldn't reach the server. Please try again.", true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Download the participant list as a CSV file (opens in Excel / Google Sheets).
+// With a department chosen, only that department's list is downloaded.
 function downloadAttendeesCsv() {
   const { event, list } = attendeesCache;
-  if (!event || !list.length) return;
+  const dept = document.getElementById("attendeesDept").value || 'all';
+  const rowsIn = list
+    .filter(st => dept === 'all' || deptOf(st) === dept)
+    .sort((a, b) => deptOf(a).localeCompare(deptOf(b)));
+  if (!event || !rowsIn.length) return;
   const cell = (v) => {
     let t = String(v == null ? '' : v);
     if (/^[=+\-@]/.test(t)) t = "'" + t; // stop spreadsheet formulas
     return '"' + t.replace(/"/g, '""') + '"';
   };
-  const rows = [["#", "Name", "Email", "Student ID", "Department", "Phone", "Note", "Registered at"]];
-  list.forEach((st, i) => rows.push([i + 1, st.name, st.email, st.studentId, st.dept, st.phone, st.note, st.registeredAt ? formatDateTime(st.registeredAt) : '']));
+  const rows = [["#", "Department", "Name", "Email", "Student ID", "Phone", "Note", "Registered at", "Attended", "Checked in at"]];
+  rowsIn.forEach((st, i) => rows.push([i + 1, deptOf(st), st.name, st.email, st.studentId, st.phone, st.note,
+    st.registeredAt ? formatDateTime(st.registeredAt) : '', st.checkedInAt ? 'Yes' : 'No', st.checkedInAt ? formatDateTime(st.checkedInAt) : '']));
   const csv = '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${event.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'event'}-participants.csv`;
+  const slug = (t) => String(t).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+  a.download = `${slug(event.title) || 'event'}${dept === 'all' ? '' : '-' + slug(dept)}-attendance.csv`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

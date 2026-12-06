@@ -10,7 +10,10 @@
 // POST   /api/admin/events                  create an event
 // DELETE /api/admin/events/:id              delete an event (+ its registrations and banner)
 // PUT    /api/admin/events/:id              edit an event (date, details, poster…)
-// GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event
+// GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event (with department + check-in)
+// GET    /api/admin/verify?pass=CODE        DOOR CHECK: is this QR pass valid?
+// POST   /api/admin/verify                  DOOR CHECK: let the student in (check in)
+// POST   /api/admin/registrations/:id/checkin   check a student in by hand (or undo)
 // POST   /api/admin/images                  upload an event banner
 // POST   /api/admin/announcements           send an update to all students
 // DELETE /api/admin/announcements/:id       remove an update
@@ -21,7 +24,7 @@ const router = express.Router();
 
 const { DEFAULT_IMAGE } = require('../lib/db');
 const { requireAdmin } = require('../lib/auth');
-const { cleanText, logActivity, registrationCounts } = require('../lib/helpers');
+const { cleanText, logActivity, registrationCounts, readPassCode } = require('../lib/helpers');
 const Event = require('../models/event');
 const User = require('../models/user');
 const Registration = require('../models/registration');
@@ -199,15 +202,77 @@ router.get('/events/:id/attendees', async (req, res) => {
       Registration.find({ eventId: id }).sort({ createdAt: 1 }).lean(),
       User.find({ registered: id }).lean()
     ]);
-    const list = regs.map(r => ({ name: r.name, email: r.email, studentId: r.studentId, dept: r.dept, phone: r.phone, note: r.note, registeredAt: r.createdAt }));
+    const list = regs.map(r => ({ regId: String(r._id), name: r.name, email: r.email, studentId: r.studentId, dept: r.dept, phone: r.phone, note: r.note, registeredAt: r.createdAt, checkedInAt: r.checkedInAt || null }));
     // Older registrations made before the registration form existed
     const withForm = new Set(regs.map(r => String(r.user)));
     users.filter(u => !withForm.has(String(u._id))).forEach(u => list.push({
-      name: u.name, email: u.email, studentId: u.studentId, dept: u.dept, phone: u.phone || '', note: '', registeredAt: null
+      regId: '', name: u.name, email: u.email, studentId: u.studentId, dept: u.dept, phone: u.phone || '', note: '', registeredAt: null, checkedInAt: null
     }));
     res.json(list);
   } catch (err) {
     res.status(500).json({ message: 'Could not load attendees.' });
+  }
+});
+
+// =============================================================================
+// CHECK-IN AT THE DOOR
+// The QR pass is a link: kduevents.co.kr/verify.html?pass=CODE. The admin scans
+// it with the phone's own camera; verify.html asks the routes below.
+// =============================================================================
+async function passDetails(reg) {
+  const evt = mongoose.isValidObjectId(reg.eventId) ? await Event.findById(reg.eventId, 'title date venue').lean() : null;
+  return {
+    regId: String(reg._id),
+    student: { name: reg.name || reg.email, email: reg.email, studentId: reg.studentId || '', dept: reg.dept || '' },
+    event: evt ? { id: String(evt._id), title: evt.title, date: evt.date, venue: evt.venue } : null,
+    checkedInAt: reg.checkedInAt || null
+  };
+}
+
+// valid | already   (or 404 "invalid" when the pass doesn't exist / was cancelled)
+router.get('/verify', async (req, res) => {
+  try {
+    const code = readPassCode(req.query.pass);
+    const reg = code && await Registration.findOne({ passCode: code });
+    if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid. It may have been cancelled, or it is not a KDU Events pass.' });
+    const d = await passDetails(reg);
+    res.json({ result: d.checkedInAt ? 'already' : 'valid', ...d });
+  } catch (err) {
+    res.status(500).json({ result: 'error', message: 'Could not check the pass. Please try again.' });
+  }
+});
+
+// Body: { pass } → checks the student in
+router.post('/verify', async (req, res) => {
+  try {
+    const code = readPassCode(req.body.pass);
+    const reg = code && await Registration.findOne({ passCode: code });
+    if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid.' });
+    if (reg.checkedInAt) return res.status(409).json({ result: 'already', ...(await passDetails(reg)) });
+    reg.checkedInAt = new Date();
+    await reg.save();
+    const d = await passDetails(reg);
+    logActivity('checkin', req.user, `${d.student.name} (${d.student.dept || 'no department'}) checked in at "${d.event ? d.event.title : 'an event'}"`, reg.eventId);
+    res.json({ result: 'checked-in', ...d });
+  } catch (err) {
+    res.status(500).json({ result: 'error', message: 'Could not check the student in. Please try again.' });
+  }
+});
+
+// Check in by hand from the participant list (no phone / pass), or undo. Body: { undo }
+router.post('/registrations/:id/checkin', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Registration not found.' });
+    const reg = await Registration.findById(req.params.id);
+    if (!reg) return res.status(404).json({ message: 'Registration not found.' });
+    const undo = req.body.undo === true;
+    reg.checkedInAt = undo ? null : (reg.checkedInAt || new Date());
+    await reg.save();
+    const d = await passDetails(reg);
+    logActivity('checkin', req.user, undo ? `Admin undid the check-in of ${d.student.name}` : `${d.student.name} was checked in by hand at "${d.event ? d.event.title : 'an event'}"`, reg.eventId);
+    res.json({ checkedInAt: reg.checkedInAt || null });
+  } catch (err) {
+    res.status(500).json({ message: 'Could not update the check-in.' });
   }
 });
 
