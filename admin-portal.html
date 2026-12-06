@@ -44,6 +44,8 @@
         <nav class="nav-menu" id="adminNav">
           <button type="button" onclick="navigateTo('admin-overview')" id="nav-admin-overview"><i data-lucide="layout-dashboard"></i> Dashboard</button>
           <button type="button" onclick="navigateTo('admin-events')" id="nav-admin-events"><i data-lucide="calendar-plus"></i> Manage events</button>
+          <!-- Door check-in: opens the scanner page in this tab, already signed in (verify.html) -->
+          <button type="button" onclick="location.href='verify.html'" id="nav-door-checkin"><i data-lucide="scan-line"></i> Door check-in</button>
           <button type="button" onclick="navigateTo('admin-students')" id="nav-admin-students"><i data-lucide="users"></i> Students</button>
           <button type="button" onclick="navigateTo('admin-activity')" id="nav-admin-activity"><i data-lucide="activity"></i> Activity log</button>
           <button type="button" onclick="navigateTo('admin-updates')" id="nav-admin-updates"><i data-lucide="megaphone"></i> Send updates</button>

@@ -229,25 +229,30 @@ async function passDetails(reg) {
   };
 }
 
-// valid | already   (or 404 "invalid" when the pass doesn't exist / was cancelled)
+// valid | already | wrong-event   (or 404 "invalid" when the pass doesn't exist / was cancelled)
+// Optional ?eventId=…: the event the door is for; a pass for another event is "wrong-event".
+const wrongEvent = (reg, eventId) => Boolean(eventId) && String(reg.eventId) !== String(eventId);
+
 router.get('/verify', async (req, res) => {
   try {
     const code = readPassCode(req.query.pass);
     const reg = code && await Registration.findOne({ passCode: code });
     if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid. It may have been cancelled, or it is not a KDU Events pass.' });
     const d = await passDetails(reg);
+    if (wrongEvent(reg, req.query.eventId)) return res.json({ result: 'wrong-event', ...d });
     res.json({ result: d.checkedInAt ? 'already' : 'valid', ...d });
   } catch (err) {
     res.status(500).json({ result: 'error', message: 'Could not check the pass. Please try again.' });
   }
 });
 
-// Body: { pass } → checks the student in
+// Body: { pass, eventId? } → checks the student in
 router.post('/verify', async (req, res) => {
   try {
     const code = readPassCode(req.body.pass);
     const reg = code && await Registration.findOne({ passCode: code });
-    if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid.' });
+    if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid. It may have been cancelled, or it is not a KDU Events pass.' });
+    if (wrongEvent(reg, req.body.eventId)) return res.status(409).json({ result: 'wrong-event', ...(await passDetails(reg)) });
     if (reg.checkedInAt) return res.status(409).json({ result: 'already', ...(await passDetails(reg)) });
     reg.checkedInAt = new Date();
     await reg.save();

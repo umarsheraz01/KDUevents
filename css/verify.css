@@ -40,3 +40,31 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
 #vfLogin input { width: 100%; padding: 13px 14px; font-size: 16px; border: 1px solid #cbd5e1; border-radius: 12px; }
 .vf-error { color: #b91c1c !important; font-size: 13px !important; margin-top: 10px !important; }
 .hidden { display: none !important; }
+
+/* ---------- Scan mode (sign in once, scan pass after pass) ---------- */
+.vf-main { display: flex; flex-direction: column; gap: 14px; }
+#vfResult { order: -1; }                         /* the last result sits above the camera */
+.vf-scanner { background: #ffffff; border-radius: 20px; padding: 18px; box-shadow: 0 10px 30px rgba(11, 25, 44, 0.08); }
+.vf-label { display: block; font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+.vf-scanner select { width: 100%; padding: 12px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 12px; background: #ffffff; color: #0b192c; }
+.vf-count { margin: 12px 0; font-size: 14px; color: #475569; }
+.vf-count strong { font-size: 22px; color: #16a34a; margin-right: 4px; }
+.vf-video { position: relative; aspect-ratio: 1 / 1; max-height: 46vh; margin: 0 auto; background: #0b192c; border-radius: 16px; overflow: hidden; }
+.vf-video video { width: 100%; height: 100%; object-fit: cover; display: none; }
+.vf-video.on video { display: block; }
+.vf-frame { position: absolute; inset: 15%; border: 4px solid rgba(255, 255, 255, 0.9); border-radius: 18px; box-shadow: 0 0 0 999px rgba(11, 25, 44, 0.35); display: none; }
+.vf-video.on .vf-frame { display: block; }
+.vf-off { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 15px; }
+.vf-video.on .vf-off { display: none; }
+.vf-btn-dark { background: #0b192c; }
+/* In scan mode the result card is shorter, so the camera stays on screen */
+.vf-card.vf-done h1, .vf-card.vf-already h1, .vf-card.vf-bad h1 { font-size: 22px; }
+
+/* Scan mode: compact result card (icon left, one line of text) so the camera stays visible */
+.scan-mode #vfResult { display: grid; grid-template-columns: 56px 1fr; column-gap: 14px; align-items: center; text-align: left; padding: 14px 16px; }
+.scan-mode #vfResult.hidden { display: none !important; }
+.scan-mode .vf-icon { width: 56px; height: 56px; font-size: 30px; grid-row: span 3; }
+.scan-mode #vfResult h1 { margin: 0; font-size: 20px; }
+.scan-mode #vfResult p { margin: 2px 0 0; font-size: 14px; }
+.scan-mode #vfResult .vf-hint { margin-top: 2px !important; font-size: 12px !important; }
+.scan-mode .vf-video { max-height: 52vh; }
