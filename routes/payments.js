@@ -43,7 +43,7 @@ router.get('/config', (req, res) => {
 // ---- 2. Start a card payment ------------------------------------------------------
 router.post('/card/start', requireAuth, async (req, res) => {
   if (req.user.role === 'admin') return res.status(403).json({ message: 'The admin account cannot pay for events.' });
-  if (!cardEnabled()) return res.status(503).json({ message: 'Card payment is not available yet. Please pay by bank transfer.' });
+  if (!cardEnabled()) return res.status(503).json({ message: 'Card payment is not open yet. Please try again later or contact admin@kduevents.co.kr.' });
   try {
     const eventId = String(req.body.eventId || '');
     if (!mongoose.isValidObjectId(eventId)) return res.status(404).json({ message: 'Event not found.' });
@@ -118,7 +118,6 @@ router.post('/card/confirm', requireAuth, async (req, res) => {
     reg.paidAt = new Date();
     reg.tossPaymentKey = paymentKey;
     reg.cardInfo = [card.issuerCode ? `Card ${card.issuerCode}` : (data.method || 'Card'), card.number].filter(Boolean).join(' · ');
-    reg.paymentNote = undefined;
     await reg.save();
 
     logActivity('payment_approved', req.user, `${reg.name || reg.email} paid ₩${amount.toLocaleString('ko-KR')} by card for "${evt ? evt.title : 'an event'}"`, reg.eventId);

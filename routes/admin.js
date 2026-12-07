@@ -11,9 +11,7 @@
 // DELETE /api/admin/events/:id              delete an event (+ its registrations and banner)
 // PUT    /api/admin/events/:id              edit an event (date, details, poster…)
 // GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event (department, payment, check-in)
-// GET    /api/admin/payments/pending        how many receipts wait for approval, per event
-// GET    /api/admin/registrations/:id/receipt   the student's payment receipt (image)
-// POST   /api/admin/registrations/:id/payment   approve or reject a payment
+// POST   /api/admin/registrations/:id/payment   mark a paid-event registration as paid by hand (e.g. paid in cash)
 // GET    /api/admin/verify?pass=CODE        DOOR CHECK: is this QR pass valid?
 // POST   /api/admin/verify                  DOOR CHECK: let the student in (check in)
 // POST   /api/admin/registrations/:id/checkin   check a student in by hand (or undo)
@@ -30,7 +28,6 @@ const { requireAdmin } = require('../lib/auth');
 const { cleanText, logActivity, registrationCounts, readPassCode, UNPAID } = require('../lib/helpers');
 const { sendMail, mailerReady } = require('../lib/mailer');
 const paymentEmail = require('../lib/emails/payment-email');
-const Receipt = require('../models/receipt');
 const Event = require('../models/event');
 const User = require('../models/user');
 const Registration = require('../models/registration');
@@ -123,12 +120,11 @@ function readEventFields(body, editing) {
   const date = cleanText(body.date, 60) || startsAt.toUTCString();
   // "Feature this event on the homepage" (the admin form sends true/false)
   const featured = body.featured === true;
-  // Ticket price in won (0 = free). Paid events need payment details for the students.
+  // Ticket price in won (0 = free). Students pay by card after registering.
   const price = body.price === '' || body.price == null ? 0 : Math.floor(Number(body.price));
-  const paymentInfo = cleanText(body.paymentInfo, 500);
   if (!Number.isFinite(price) || price < 0 || price > 10000000) return { error: 'The ticket price must be a number between 0 and 10,000,000 won.' };
-  if (price > 0 && !paymentInfo) return { error: 'For a paid event, please write the payment details (bank, account number, account holder).' };
-  const fields = { title, category, date, startsAt, endsAt, venue, dept, seats, description, featured, price, paymentInfo: price > 0 ? paymentInfo : '' };
+  if (price > 0 && price < 100) return { error: 'A paid ticket must cost at least 100 won.' };
+  const fields = { title, category, date, startsAt, endsAt, venue, dept, seats, description, featured, price };
   if (image) fields.image = image;
   return { fields };
 }
@@ -195,8 +191,6 @@ router.delete('/events/:id', async (req, res) => {
     const id = String(evt._id);
     // Clean up everything that pointed to this event
     await User.updateMany({}, { $pull: { registered: id, saved: id } });
-    const regIds = await Registration.find({ eventId: id }).distinct('_id');
-    await Receipt.deleteMany({ registration: { $in: regIds } });
     await Registration.deleteMany({ eventId: id });
     await deleteUploadedImage(evt.image);
     logActivity('event_deleted', req.user, `Admin deleted the event "${evt.title}"`, id);
@@ -217,14 +211,14 @@ router.get('/events/:id/attendees', async (req, res) => {
     ]);
     const list = regs.map(r => ({
       regId: String(r._id), name: r.name, email: r.email, studentId: r.studentId, dept: r.dept, phone: r.phone, note: r.note, registeredAt: r.createdAt, checkedInAt: r.checkedInAt || null,
-      paymentStatus: r.paymentStatus || 'free', amount: r.amount || 0, paymentRef: r.paymentRef || '', paymentNote: r.paymentNote || '', paidAt: r.paidAt || null,
-      paymentMethod: r.paymentMethod || (r.paymentStatus === 'paid' ? 'transfer' : ''), cardInfo: r.cardInfo || ''
+      paymentStatus: r.paymentStatus || 'free', amount: r.amount || 0, paidAt: r.paidAt || null,
+      paymentMethod: r.paymentMethod || '', cardInfo: r.cardInfo || ''
     }));
     // Older registrations made before the registration form existed
     const withForm = new Set(regs.map(r => String(r.user)));
     users.filter(u => !withForm.has(String(u._id))).forEach(u => list.push({
       regId: '', name: u.name, email: u.email, studentId: u.studentId, dept: u.dept, phone: u.phone || '', note: '', registeredAt: null, checkedInAt: null,
-      paymentStatus: 'free', amount: 0, paymentRef: '', paymentNote: '', paidAt: null
+      paymentStatus: 'free', amount: 0, paidAt: null
     }));
     res.json(list);
   } catch (err) {
@@ -233,67 +227,29 @@ router.get('/events/:id/attendees', async (req, res) => {
 });
 
 // =============================================================================
-// PAYMENTS (paid events): see the receipt, then approve or reject
+// PAYMENTS: mark a registration as paid by hand (e.g. the student paid in cash
+// at the student council). Card payments are marked paid automatically
+// (routes/payments.js).
 // =============================================================================
-// { eventId: number of receipts waiting } (badge on each event card)
-router.get('/payments/pending', async (req, res) => {
-  try {
-    const rows = await Registration.aggregate([
-      { $match: { paymentStatus: 'submitted' } },
-      { $group: { _id: '$eventId', count: { $sum: 1 } } }
-    ]);
-    res.json(Object.fromEntries(rows.map(r => [String(r._id), r.count])));
-  } catch (err) {
-    res.status(500).json({ message: 'Could not load payments.' });
-  }
-});
-
-// The receipt image (receipts are private: only this admin route serves them)
-router.get('/registrations/:id/receipt', async (req, res) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Receipt not found.' });
-    const r = await Receipt.findOne({ registration: req.params.id }).sort({ createdAt: -1 });
-    if (!r) return res.status(404).json({ message: 'No receipt uploaded yet.' });
-    res.set('Content-Type', r.contentType);
-    res.set('Cache-Control', 'private, no-store');
-    res.send(r.data);
-  } catch (err) {
-    res.status(500).json({ message: 'Could not load the receipt.' });
-  }
-});
-
-// Body: { action: "approve" | "reject", note }
 router.post('/registrations/:id/payment', async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Registration not found.' });
     const reg = await Registration.findById(req.params.id);
     if (!reg) return res.status(404).json({ message: 'Registration not found.' });
     if (!reg.paymentStatus || reg.paymentStatus === 'free') return res.status(400).json({ message: 'This registration is for a free event.' });
-    const action = req.body.action === 'reject' ? 'reject' : 'approve';
+    if (reg.paymentStatus === 'paid') return res.json({ paymentStatus: 'paid', paidAt: reg.paidAt, paymentMethod: reg.paymentMethod || '' });
     const evt = mongoose.isValidObjectId(reg.eventId) ? await Event.findById(reg.eventId, 'title date venue').lean() : null;
-    const title = evt ? evt.title : 'the event';
-
-    if (action === 'approve') {
-      reg.paymentStatus = 'paid';
-      reg.paymentMethod = reg.paymentMethod || 'transfer';
-      reg.paidAt = new Date();
-      reg.paymentNote = undefined;
-    } else {
-      reg.paymentStatus = 'rejected';
-      reg.paymentNote = cleanText(req.body.note, 300) || 'We could not confirm this payment. Please check the amount and the transfer memo, then upload the receipt again.';
-    }
+    reg.paymentStatus = 'paid';
+    reg.paymentMethod = 'manual';
+    reg.paidAt = new Date();
     await reg.save();
-    logActivity(action === 'approve' ? 'payment_approved' : 'payment_rejected', req.user,
-      `Admin ${action === 'approve' ? 'approved' : 'rejected'} the payment of ${reg.name || reg.email} for "${title}"`, reg.eventId);
-
-    // Tell the student by email (in the background; the change is saved either way)
+    logActivity('payment_approved', req.user, `Admin marked ${reg.name || reg.email} as paid for "${evt ? evt.title : 'an event'}"`, reg.eventId);
     if (mailerReady() && reg.email) {
-      sendMail({ to: reg.email, ...paymentEmail(action, reg.name, evt, reg.paymentNote) })
-        .catch(err => console.error('Payment email error:', err.message));
+      sendMail({ to: reg.email, ...paymentEmail('approve', reg.name, evt) }).catch(err => console.error('Payment email error:', err.message));
     }
-    res.json({ paymentStatus: reg.paymentStatus, paidAt: reg.paidAt || null, paymentNote: reg.paymentNote || '' });
+    res.json({ paymentStatus: reg.paymentStatus, paidAt: reg.paidAt, paymentMethod: reg.paymentMethod });
   } catch (err) {
-    console.error('Payment decision error:', err.message);
+    console.error('Mark as paid error:', err.message);
     res.status(500).json({ message: 'Could not update the payment.' });
   }
 });

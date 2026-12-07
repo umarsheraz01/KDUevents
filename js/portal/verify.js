@@ -122,9 +122,7 @@ function showVerdict(d) {
   if (d.result === 'checked-in') show('done', 'Checked in', `Welcome! Checked in at ${time(d.checkedInAt)}.`, d);
   else if (d.result === 'valid') show('valid', 'Valid pass', 'Check the name and student ID, then let the student in.', d);
   else if (d.result === 'already') show('already', 'Already checked in', `This pass was used at ${time(d.checkedInAt)}. Do not let it in twice.`, d);
-  else if (d.result === 'unpaid') show('bad', 'Not paid yet', d.paymentStatus === 'submitted'
-    ? 'The receipt has not been approved yet (Manage events → Attendees → Approve payment).'
-    : 'This student has not paid for the event yet.', d);
+  else if (d.result === 'unpaid') show('bad', 'Not paid yet', 'This student has not paid for the event yet. They can pay by card in the student portal (Event passes).', d);
   else if (d.result === 'wrong-event') show('bad', 'Wrong event', `This pass is for "${d.event ? d.event.title : 'another event'}".`, d);
   else show('bad', 'Not valid', d.message || 'This is not a valid KDU Events pass.');
 }

@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=13">
+  <link rel="stylesheet" href="css/portal.css?v=14">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="student">
@@ -236,27 +236,18 @@
           <div id="qrChecked" class="qr-checked hidden"></div>
         </div>
 
-        <!-- Paid event not confirmed yet: how to pay + upload the receipt -->
+        <!-- Paid event, not paid yet: pay by card (Toss Payments) -->
         <div id="payBox" class="pay-box hidden">
-          <span id="payStatus" class="pay-status"></span>
+          <span class="pay-status pending">Payment needed</span>
           <div class="pay-amount" id="payAmount"></div>
-
-          <!-- Pay by card (Toss Payments). Hidden until the server has Toss keys -->
-          <div id="payCardBox" class="pay-card hidden">
+          <p class="pay-hint" id="payHint"></p>
+          <div id="payCardBox" class="pay-card">
             <button type="button" class="btn-red pay-card-btn" onclick="payByCard(false)">Pay by card</button>
             <button type="button" class="pay-card-btn pay-card-intl" onclick="payByCard(true)">Visa · Mastercard (international card)</button>
-            <p class="pay-card-note" id="payCardNote">Korean bank cards, Toss Pay and KakaoPay · international: Visa, Mastercard, JCB, AMEX, UnionPay</p>
-            <p class="pay-msg bad hidden" id="payCardMsg" role="alert"></p>
-            <div class="pay-or"><span>or pay by bank transfer</span></div>
+            <p class="pay-card-note" id="payCardNote">Korean bank cards, Toss Pay and KakaoPay · international: Visa, Mastercard, JCB, AMEX, UnionPay · secure payment by Toss Payments</p>
           </div>
-
-          <div class="pay-row"><span>Pay to</span><strong id="payInfo"></strong></div>
-          <div class="pay-row"><span>Transfer memo</span><strong id="payRef" class="pay-ref"></strong></div>
-          <p class="pay-hint" id="payHint"></p>
-          <p class="pay-note hidden" id="payNote"></p>
-          <input type="file" id="payReceiptInput" accept="image/jpeg,image/png,image/webp" class="visually-hidden" onchange="handleReceiptFile(this.files[0])">
-          <button type="button" id="payUploadBtn" class="btn-red pay-upload" onclick="document.getElementById('payReceiptInput').click()">Upload payment receipt</button>
-          <p class="pay-msg hidden" id="payMsg" role="status"></p>
+          <p class="pay-soon hidden" id="paySoon">Card payment for this event opens soon. Please check back later, or contact admin@kduevents.co.kr.</p>
+          <p class="pay-msg bad hidden" id="payCardMsg" role="alert"></p>
         </div>
         <div class="pass-footer">
           <span>Holder: <strong id="qrHolderName"></strong></span>
@@ -329,6 +320,6 @@
   <script src="js/portal/navigation.js?v=2"></script>  <!-- sidebar, tabs, card buttons -->
    <script src="js/vendor/qrcode-generator.min.js"></script>  <!-- draws the QR event pass -->
    <script src="https://js.tosspayments.com/v2/standard"></script>  <!-- Toss Payments card window (paid events) -->
-   <script src="js/portal/student.js?v=13"></script>     <!-- student portal + registration form -->
+   <script src="js/portal/student.js?v=14"></script>     <!-- student portal + registration form -->
 </body>
 </html>

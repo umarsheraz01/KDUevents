@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal - Admin</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=13">
+  <link rel="stylesheet" href="css/portal.css?v=14">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="admin">
@@ -195,14 +195,10 @@
                 <label for="evDescription">Description <span class="required-mark" aria-hidden="true">*</span></label>
                 <textarea id="evDescription" rows="3" maxlength="2000" required placeholder="What will students do, learn or see?"></textarea>
               </div>
-              <!-- Ticket price: empty or 0 = free. Paid events: students transfer the money, upload a receipt, the admin approves it -->
+              <!-- Ticket price: empty or 0 = free. Paid events: students pay by card (Toss Payments) after registering -->
               <div class="form-group">
-                <label for="evPrice">Ticket price (₩) <span class="optional">(leave empty for a free event)</span></label>
-                <input type="number" id="evPrice" min="0" max="10000000" step="100" placeholder="Free" oninput="togglePaymentInfo()">
-              </div>
-              <div class="form-group" id="evPaymentInfoGroup">
-                <label for="evPaymentInfo">Payment details <span class="required-mark" aria-hidden="true">*</span> <span class="optional">(shown to students)</span></label>
-                <textarea id="evPaymentInfo" rows="2" maxlength="500" placeholder="e.g. KB Kookmin Bank 123-45-678901, account holder: KDU Student Council"></textarea>
+                <label for="evPrice">Ticket price (₩) <span class="optional">(leave empty for a free event · students pay by card)</span></label>
+                <input type="number" id="evPrice" min="0" max="10000000" step="100" placeholder="Free">
               </div>
               <!-- Featured: shown in the big "Featured Event" banner on the homepage (only one at a time) -->
               <label class="featured-toggle span-2" for="evFeatured">
@@ -341,6 +337,6 @@
   <script src="js/portal/core.js?v=6"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=5"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=5"></script>  <!-- sidebar, tabs, card buttons -->
-  <script src="js/portal/admin.js?v=14"></script>       <!-- admin portal + participant list -->
+  <script src="js/portal/admin.js?v=15"></script>       <!-- admin portal + participant list -->
 </body>
 </html>
