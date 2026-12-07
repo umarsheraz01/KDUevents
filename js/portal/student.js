@@ -21,8 +21,8 @@ function eventCardHtml(evt, extraButton) {
       ${evt.featured ? '<span class="featured-badge">★ Featured event</span><br>' : ''}
       <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
       <h3 style="font-size: 14px; font-weight: 800; margin: 4px 0;">${escapeHtml(evt.title)}</h3>
-      <p style="font-size: 11px; color: #64748b; margin-bottom: 8px;">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
-      <span class="ticket-tag ${isPaid(evt) ? 'paid' : 'free'}">${escapeHtml(formatPrice(evt))}</span>
+      <p style="font-size: 11px; color: #64748b; margin-bottom: ${isPaid(evt) ? 8 : 12}px;">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
+      ${isPaid(evt) ? `<span class="ticket-tag paid">${escapeHtml(formatPrice(evt))}</span>` : ''}
       <button type="button" data-action="details" data-id="${escapeHtml(eventId(evt))}" class="btn-primary" style="padding: 8px;">View details</button>
       ${extraButton || ''}
     </div>`;
@@ -152,7 +152,9 @@ function updateModalButtons() {
   const left = seatsLeft(evt);
 
   document.getElementById("modalEventSeats").innerText = `${left} of ${evt.seats} remaining`;
-  document.getElementById("modalEventPrice").innerText = isPaid(evt) ? `${formatPrice(evt)} · bank transfer after registering` : 'Free';
+  // Ticket row only for paid events (free events show no price at all)
+  document.getElementById("modalEventPrice").innerText = isPaid(evt) ? `${formatPrice(evt)} · pay by card or bank transfer after registering` : '';
+  document.getElementById("modalEventPrice").parentElement.classList.toggle("hidden", !isPaid(evt));
   document.querySelector("#eventDetailModal .modal-actions").classList.toggle("hidden", isAdmin());
 
   const regBtn = document.getElementById("modalRegisterBtn");
@@ -199,7 +201,7 @@ function openRegisterForm(evt) {
   form.reset();
   document.getElementById("regFormError").classList.add("hidden");
   document.getElementById("regFormEventTitle").textContent = evt.title;
-  document.getElementById("regFormEventMeta").textContent = `${evt.date} • ${evt.venue} • ${seatsLeft(evt)} seat${seatsLeft(evt) === 1 ? '' : 's'} left • ${formatPrice(evt)}`;
+  document.getElementById("regFormEventMeta").textContent = `${evt.date} • ${evt.venue} • ${seatsLeft(evt)} seat${seatsLeft(evt) === 1 ? '' : 's'} left${isPaid(evt) ? ' • ' + formatPrice(evt) : ''}`;
   document.getElementById("erName").value = activeUser.name || '';
   document.getElementById("erStudentId").value = activeUser.studentId || '';
   document.getElementById("erDept").value = activeUser.dept || '';

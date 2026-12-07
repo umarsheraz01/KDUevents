@@ -152,7 +152,7 @@ function renderAdminEvents() {
         ${reviewCount(evt) ? `<span class="review-badge">${reviewCount(evt)} payment${reviewCount(evt) === 1 ? '' : 's'} to check</span>` : ''}
         <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
         <h3>${escapeHtml(evt.title)}</h3>
-        <span class="ticket-tag ${isPaid(evt) ? 'paid' : 'free'}">${escapeHtml(formatPrice(evt))}</span>
+        ${isPaid(evt) ? `<span class="ticket-tag paid">${escapeHtml(formatPrice(evt))}</span>` : ''}
         <p class="admin-event-meta">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
         <div class="capacity-top"><span>Registered</span><span>${taken}/${total}</span></div>
         <div class="progress"><div class="progress-bar ${pct >= 90 ? 'full' : ''}" style="width:${pct}%"></div></div>
