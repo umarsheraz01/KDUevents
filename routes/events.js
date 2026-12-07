@@ -6,7 +6,8 @@
 // POST   /api/events/:id/register     submit the registration form (signed-in students)
 // DELETE /api/events/:id/register     cancel a registration (signed-in students)
 // GET    /api/events/me/registrations the student's registrations: payment status + check-in times
-// GET    /api/events/:id/pass         the QR event pass, or "pay by card first" for an unpaid paid event
+// GET    /api/events/:id/pass         the QR event pass, or how to pay if a paid event isn't paid yet
+// POST   /api/events/:id/receipt      upload a payment receipt (paid events)
 // =============================================================================
 const express = require('express');
 const mongoose = require('mongoose');
@@ -14,9 +15,10 @@ const router = express.Router();
 
 const { dbOnline, STARTER_EVENTS, PAST_EVENTS } = require('../lib/db');
 const { requireAuth, publicUser } = require('../lib/auth');
-const { cleanText, logActivity, registrationCounts, eventsWithCounts, newPassCode, PAY_WINDOW_HOURS, UNPAID } = require('../lib/helpers');
+const { cleanText, logActivity, registrationCounts, eventsWithCounts, newPassCode, newPaymentRef, PAY_WINDOW_HOURS, UNPAID } = require('../lib/helpers');
 const Event = require('../models/event');
 const Registration = require('../models/registration');
+const Receipt = require('../models/receipt');
 
 const isPaidEvent = (evt) => Number(evt && evt.price) > 0;
 
@@ -89,12 +91,12 @@ router.post('/:id/register', requireAuth, async (req, res) => {
     }
 
     // Save the form + add the event to the student's list.
-    // Paid event: the registration waits for the card payment (the pass appears once paid).
+    // Paid event: the registration waits for payment (the pass appears once the admin approves it).
     const paid = isPaidEvent(evt);
     await Registration.create({
       eventId: id, user: user._id, name, email: user.email, studentId, dept, phone, note, passCode: newPassCode(),
       paymentStatus: paid ? 'pending' : 'free',
-      ...(paid && { amount: Number(evt.price) })
+      ...(paid && { amount: Number(evt.price), paymentRef: newPaymentRef() })
     });
     user.registered = [...new Set([...(user.registered || []), id])];
     // Remember details so the form is pre-filled next time
@@ -139,7 +141,7 @@ async function myRegistration(user, eventId) {
 
 // GET /api/events/:id/pass
 //   free or paid → { status, pass: "<secret code>", checkedInAt }  (the page draws the QR link to verify.html)
-//   not paid yet → { status: "pending", amount, payBy }  (no pass yet: pay by card first)
+//   not paid yet → { status, amount, paymentRef, paymentInfo, paymentNote, payBy }  (no pass yet)
 router.get('/:id/pass', requireAuth, async (req, res) => {
   if (req.user.role === 'admin') return res.status(403).json({ message: 'The admin account has no event passes.' });
   try {
@@ -148,15 +150,52 @@ router.get('/:id/pass', requireAuth, async (req, res) => {
     if (!reg) return res.status(404).json({ message: 'You are not registered for this event.' });
     const status = reg.paymentStatus || 'free';
     if (!UNPAID.includes(status)) return res.json({ status, pass: reg.passCode, checkedInAt: reg.checkedInAt || null });
-    const evt = mongoose.isValidObjectId(id) ? await Event.findById(id, 'price').lean() : null;
+    const evt = mongoose.isValidObjectId(id) ? await Event.findById(id, 'paymentInfo price').lean() : null;
     res.json({
-      status: 'pending',
+      status,
       amount: reg.amount || (evt && evt.price) || 0,
-      payBy: new Date(reg.createdAt.getTime() + PAY_WINDOW_HOURS * 3600 * 1000)
+      paymentRef: reg.paymentRef,
+      paymentInfo: (evt && evt.paymentInfo) || '',
+      paymentNote: reg.paymentNote || '',
+      payBy: status === 'pending' ? new Date(reg.createdAt.getTime() + PAY_WINDOW_HOURS * 3600 * 1000) : null
     });
   } catch (err) {
     console.error('Event pass error:', err.message);
     res.status(500).json({ message: 'Could not load your pass. Please try again.' });
+  }
+});
+
+// ---- 2d. Upload a payment receipt (paid events) ----------------------------------
+// Body: { image: "data:image/jpeg;base64,..." }  (the page shrinks the photo first)
+const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+router.post('/:id/receipt', express.json({ limit: '4mb' }), requireAuth, async (req, res) => {
+  if (req.user.role === 'admin') return res.status(403).json({ message: 'Admin access only.' });
+  try {
+    const id = String(req.params.id);
+    const reg = await myRegistration(req.user, id);
+    if (!reg) return res.status(404).json({ message: 'You are not registered for this event.' });
+    if (!UNPAID.includes(reg.paymentStatus)) return res.status(400).json({ message: 'This registration does not need a payment.' });
+
+    const match = /^data:([a-z/+.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.image || ''));
+    if (!match) return res.status(400).json({ message: 'Please choose a photo or screenshot of your receipt.' });
+    const contentType = match[1].toLowerCase();
+    if (!RECEIPT_TYPES.includes(contentType)) return res.status(400).json({ message: 'Please upload a JPG, PNG or WebP image.' });
+    const data = Buffer.from(match[2], 'base64');
+    if (!data.length || data.length > 2.5 * 1024 * 1024) return res.status(413).json({ message: 'The image is too large. Please use one under 2.5 MB.' });
+
+    await Receipt.deleteMany({ registration: reg._id });          // keep only the newest receipt
+    await Receipt.create({ registration: reg._id, data, contentType, size: data.length });
+    reg.paymentStatus = 'submitted';
+    reg.paymentSubmittedAt = new Date();
+    reg.paymentNote = undefined;
+    await reg.save();
+
+    const evt = mongoose.isValidObjectId(id) ? await Event.findById(id, 'title').lean() : null;
+    logActivity('payment_submitted', req.user, `${reg.name || reg.email} uploaded a payment receipt for "${evt ? evt.title : 'an event'}"`, id);
+    res.json({ status: 'submitted', message: 'Receipt received. Your pass will appear here as soon as the organizer confirms the payment.' });
+  } catch (err) {
+    console.error('Receipt upload error:', err.message);
+    res.status(500).json({ message: 'Could not upload your receipt. Please try again.' });
   }
 });
 
@@ -171,7 +210,7 @@ router.delete('/:id/register', requireAuth, async (req, res) => {
     if (reg && reg.paymentStatus === 'paid') {
       return res.status(409).json({ message: 'Your payment for this event is already confirmed. Please contact the organizer (admin@kduevents.co.kr) to cancel and ask about a refund.' });
     }
-    if (reg) await reg.deleteOne();
+    if (reg) { await Receipt.deleteMany({ registration: reg._id }); await reg.deleteOne(); }
     user.registered = (user.registered || []).filter(r => r !== id);
     await user.save();
     if (had) {

@@ -23,14 +23,18 @@ const registrationSchema = new mongoose.Schema({
   checkedInAt: Date,                    // when the student was let in at the door (empty = not yet)
 
   // PAYMENT (paid events only)
-  //   free    → free event, the pass is ready straight away
-  //   pending → waiting for the student to pay by card
-  //   paid    → paid (by card, or marked as paid by the admin), the pass is ready
-  // ("submitted" / "rejected" were used by an older bank-transfer version)
+  //   free      → free event, the pass is ready straight away
+  //   pending   → waiting for the student to transfer the money and upload a receipt
+  //   submitted → receipt uploaded, waiting for the admin to check it
+  //   paid      → approved by the admin, the pass is ready
+  //   rejected  → the admin could not confirm it (see paymentNote); the student can upload again
   paymentStatus: { type: String, enum: ['free', 'pending', 'submitted', 'paid', 'rejected'], default: 'free' },
   amount: Number,                       // price at the time of registration (₩)
+  paymentRef: String,                   // short code the student writes in the transfer memo, e.g. "KDU-7K2F9"
+  paymentNote: String,                  // reason shown to the student when a receipt is rejected
+  paymentSubmittedAt: Date,
   paidAt: Date,
-  paymentMethod: String,                // "card", or "manual" when the admin marked it as paid
+  paymentMethod: String,                // "card" or "transfer" (how it was paid)
   cardOrderId: String,                  // card payments: our order number sent to Toss Payments
   tossPaymentKey: String,               // card payments: Toss's id for the payment (needed for refunds)
   cardInfo: String                      // card payments: e.g. "Visa · 4330********1234" (masked by Toss)

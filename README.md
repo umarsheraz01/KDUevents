@@ -114,10 +114,9 @@ Every code file starts with a short header explaining what it does, and long fil
 ---
 
 ### Card payments (Toss Payments)
-Paid events (a ticket price set in Manage events) are paid **by card** through Toss Payments:
-Korean bank cards, Toss Pay, KakaoPay, and Visa / Mastercard / JCB / AMEX / UnionPay in the international window.
-The QR pass appears as soon as the payment is complete. The admin can also "Mark as paid" someone who paid in person.
-Card payment works only when the server has both keys (until then the page says card payment opens soon):
+Paid events can be paid by **bank transfer + receipt** (always available) or **by card** through Toss Payments
+(Korean bank cards, Toss Pay, KakaoPay, and Visa / Mastercard / JCB / AMEX / UnionPay in the international window).
+Card payment appears only when the server has both keys:
 
 ```
 TOSS_CLIENT_KEY=test_ck_...      # public key, opens the card window

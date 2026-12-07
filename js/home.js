@@ -493,7 +493,7 @@ document.addEventListener('DOMContentLoaded', () => {
         e.venue && `<li><i class="fa-solid fa-location-dot"></i> ${esc(e.venue)}</li>`,
         e.dept && `<li><i class="fa-solid fa-building-columns"></i> ${esc(e.dept)}</li>`,
         `<li><i class="fa-solid fa-users"></i> ${left > 0 ? left + ' spot' + (left === 1 ? '' : 's') + ' left' : 'Fully booked'}</li>`,
-        `<li><i class="fa-solid fa-ticket"></i> ${Number(e.price) > 0 ? '₩' + esc(Number(e.price).toLocaleString('ko-KR')) + ' (pay by card after registering)' : 'Free entry'}</li>`
+        `<li><i class="fa-solid fa-ticket"></i> ${Number(e.price) > 0 ? '₩' + esc(Number(e.price).toLocaleString('ko-KR')) + ' (bank transfer after registering)' : 'Free entry'}</li>`
       ].filter(Boolean).join('');
     });
     set('featuredRegister', el => { el.href = 'login.html?event=' + encodeURIComponent(e._id); });

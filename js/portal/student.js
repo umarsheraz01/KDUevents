@@ -152,7 +152,7 @@ function updateModalButtons() {
   const left = seatsLeft(evt);
 
   document.getElementById("modalEventSeats").innerText = `${left} of ${evt.seats} remaining`;
-  document.getElementById("modalEventPrice").innerText = isPaid(evt) ? `${formatPrice(evt)} · pay by card after registering` : 'Free';
+  document.getElementById("modalEventPrice").innerText = isPaid(evt) ? `${formatPrice(evt)} · bank transfer after registering` : 'Free';
   document.querySelector("#eventDetailModal .modal-actions").classList.toggle("hidden", isAdmin());
 
   const regBtn = document.getElementById("modalRegisterBtn");
@@ -251,7 +251,7 @@ async function handleEventRegistration(e) {
     renderUserLists();
     if (data.paymentRequired) {
       // Paid event: go straight to the payment details
-      showToast("You're registered! Pay by card to get your pass.");
+      showToast("You're registered! Pay and upload your receipt to get your pass.");
       closeEventDetailModal();
       openQrModal(id);
     } else {
@@ -332,14 +332,27 @@ async function openQrModal(id) {
   }
 }
 
-// PAYMENT (paid event, not paid yet): the price and the "Pay by card" buttons
+// PAYMENT DETAILS (paid event, not confirmed yet): amount, where to pay,
+// the transfer memo code, and "Upload payment receipt"
 function showPayment(data) {
   document.getElementById("qrPassBox").classList.add("hidden");
   document.getElementById("payBox").classList.remove("hidden");
-  document.getElementById("payAmount").textContent = '₩' + Number(data.amount || 0).toLocaleString('ko-KR');
-  document.getElementById("payHint").textContent = 'Pay by card to get your QR event pass. It appears here as soon as the payment is complete.'
-    + (data.payBy ? ` Please pay by ${formatDateTime(data.payBy)}, or your seat is released.` : '');
   showCardOption();
+  const st = data.status;
+  const status = document.getElementById("payStatus");
+  status.textContent = { pending: 'Payment needed', submitted: 'Receipt received · being checked', rejected: 'Payment not confirmed' }[st] || st;
+  status.className = 'pay-status ' + st;
+  document.getElementById("payAmount").textContent = '₩' + Number(data.amount || 0).toLocaleString('ko-KR');
+  document.getElementById("payInfo").textContent = data.paymentInfo || 'Ask the organizer (admin@kduevents.co.kr)';
+  document.getElementById("payRef").textContent = data.paymentRef || '—';
+  document.getElementById("payHint").textContent = st === 'submitted'
+    ? 'The organizer will check your receipt. Your QR pass appears here once the payment is confirmed, and you will get an email.'
+    : `Transfer the amount, write the code above in the transfer memo, then upload a screenshot of the receipt.${data.payBy ? ` Please pay by ${formatDateTime(data.payBy)}, or your seat is released.` : ''}`;
+  const note = document.getElementById("payNote");
+  note.classList.toggle("hidden", !(st === 'rejected' && data.paymentNote));
+  note.textContent = data.paymentNote ? `Organizer's note: ${data.paymentNote}` : '';
+  document.getElementById("payUploadBtn").textContent = st === 'submitted' ? 'Upload a different receipt' : 'Upload payment receipt';
+  document.getElementById("payMsg").classList.add("hidden");
 }
 
 // ---- PAY BY CARD (Toss Payments) ----
@@ -362,7 +375,6 @@ async function showCardOption() {
   const cfg = await loadPaymentConfig();
   const on = Boolean(cfg.cardEnabled && cfg.clientKey && window.TossPayments);
   box.classList.toggle("hidden", !on);
-  document.getElementById("paySoon").classList.toggle("hidden", on);   // card payment not switched on yet
   if (on && cfg.testMode) {
     document.getElementById("payCardNote").textContent = 'TEST MODE: use a test card, no real money is taken · Korean cards, Toss Pay, KakaoPay · Visa, Mastercard, JCB, AMEX, UnionPay';
   }
@@ -376,7 +388,7 @@ async function payByCard(international) {
   const say = (t) => { msg.textContent = t; msg.classList.remove("hidden"); };
   msg.classList.add("hidden");
   const cfg = await loadPaymentConfig();
-  if (!cfg.cardEnabled || !window.TossPayments) return say("Card payment isn't available right now. Please try again later.");
+  if (!cfg.cardEnabled || !window.TossPayments) return say("Card payment isn't available right now. Please pay by bank transfer.");
   document.querySelectorAll('.pay-card-btn').forEach(b => { b.disabled = true; });
   try {
     const { ok, data } = await apiFetch('/payments/card/start', { method: 'POST', body: JSON.stringify({ eventId: id }) });
@@ -400,7 +412,7 @@ async function payByCard(international) {
   } catch (err) {
     // Closing the card window is not an error worth showing loudly
     if (err && (err.code === 'USER_CANCEL' || err.code === 'PAY_PROCESS_CANCELED')) return say('Payment cancelled. You can try again.');
-    say(`Couldn't open the card window${err && err.message ? ` (${err.message})` : ''}. Please try again.`);
+    say(`Couldn't open the card window${err && err.message ? ` (${err.message})` : ''}. Please try again, or pay by bank transfer.`);
   } finally {
     document.querySelectorAll('.pay-card-btn').forEach(b => { b.disabled = false; });
   }
@@ -441,6 +453,58 @@ async function handleCardReturn() {
 }
 document.addEventListener('DOMContentLoaded', handleCardReturn);
 
+// Receipt photo → smaller JPEG (max 1600px) → POST /api/events/:id/receipt
+async function handleReceiptFile(file) {
+  const input = document.getElementById("payReceiptInput");
+  const msg = document.getElementById("payMsg");
+  const btn = document.getElementById("payUploadBtn");
+  const say = (text, bad) => { msg.textContent = text; msg.className = 'pay-msg' + (bad ? ' bad' : ''); };
+  if (!file || !qrEventId) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { input.value = ''; return say('Please choose a JPG, PNG or WebP image.', true); }
+  if (file.size > 15 * 1024 * 1024) { input.value = ''; return say('That image is too large. Please choose one under 15 MB.', true); }
+  btn.disabled = true;
+  say('Uploading your receipt…');
+  try {
+    const dataUrl = await shrinkImage(file, 1600);
+    const id = qrEventId;
+    const { ok, data } = await apiFetch(`/events/${encodeURIComponent(id)}/receipt`, { method: 'POST', body: JSON.stringify({ image: dataUrl }) });
+    if (!ok) return say(data.message || "Couldn't upload the receipt.", true);
+    await loadMyRegistrations(true);
+    renderUserLists();
+    await openQrModal(id);
+    say(data.message || 'Receipt received.');
+  } catch (err) {
+    say("Couldn't upload the receipt. Please try again.", true);
+  } finally {
+    btn.disabled = false;
+    input.value = '';
+  }
+}
+
+function shrinkImage(file, maxSide) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale);
+        c.height = Math.round(img.naturalHeight * scale);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 // THE STUDENT'S REGISTRATIONS: { eventId: { paymentStatus, checkedInAt } }
 // (button labels in Event passes + the "Attended" count on Overview)
 let myRegs = {};
@@ -461,7 +525,8 @@ async function loadMyRegistrations(force) {
 
 function passButtonLabel(id) {
   const st = (myRegs[id] || {}).paymentStatus;
-  if (st === 'pending' || st === 'submitted' || st === 'rejected') return 'Pay by card';
+  if (st === 'pending' || st === 'rejected') return 'Pay & upload receipt';
+  if (st === 'submitted') return 'Payment being checked';
   return 'Show pass';
 }
 
