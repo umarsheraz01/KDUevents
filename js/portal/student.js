@@ -4,7 +4,7 @@
 //   1. Event cards and lists (Overview, Discover, My events, Passes, Saved)
 //   2. Event details pop-up + Register / Cancel / Save buttons
 //   3. EVENT REGISTRATION FORM
-//   4. QR event pass (scanned at the door → verify.html)
+//   4. QR event pass (scanned at the door → verify.html) + paying for paid events
 //   5. Notifications (updates from the admin + the bell badge)
 // =============================================================================
 
@@ -21,7 +21,8 @@ function eventCardHtml(evt, extraButton) {
       ${evt.featured ? '<span class="featured-badge">★ Featured event</span><br>' : ''}
       <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
       <h3 style="font-size: 14px; font-weight: 800; margin: 4px 0;">${escapeHtml(evt.title)}</h3>
-      <p style="font-size: 11px; color: #64748b; margin-bottom: 12px;">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
+      <p style="font-size: 11px; color: #64748b; margin-bottom: 8px;">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
+      <span class="ticket-tag ${isPaid(evt) ? 'paid' : 'free'}">${escapeHtml(formatPrice(evt))}</span>
       <button type="button" data-action="details" data-id="${escapeHtml(eventId(evt))}" class="btn-primary" style="padding: 8px;">View details</button>
       ${extraButton || ''}
     </div>`;
@@ -108,14 +109,14 @@ function renderUserLists() {
   const savedCount = document.getElementById("statSavedCount");
   const subText = document.getElementById("overviewSubText");
   if (regCount) regCount.innerText = registered.length;
-  loadAttendance();
+  loadMyRegistrations();
   if (savedCount) savedCount.innerText = saved.length;
   if (subText) subText.innerText = `You have ${registered.length} upcoming event${registered.length === 1 ? '' : 's'} and ${announcements.length} campus update${announcements.length === 1 ? '' : 's'}.`;
 
   renderList("overviewUpcomingContainer", registered.slice(0, 3), "You haven't registered for any events yet. Head to Discover to find one.");
   renderList("myUpcomingContainer", registered, "No upcoming registrations.");
   renderList("passesContainer", registered, "Register for an event to get your digital pass.", evt =>
-    `<button type="button" data-action="pass" data-id="${escapeHtml(eventId(evt))}" class="btn-red" style="width: 100%; margin-top: 8px; padding: 8px;">Show pass</button>`);
+    `<button type="button" data-action="pass" data-id="${escapeHtml(eventId(evt))}" class="btn-red" style="width: 100%; margin-top: 8px; padding: 8px;">${passButtonLabel(eventId(evt))}</button>`);
   renderList("savedEventsContainer", saved, "You haven't saved any events yet.");
   refreshIcons();
 }
@@ -151,6 +152,7 @@ function updateModalButtons() {
   const left = seatsLeft(evt);
 
   document.getElementById("modalEventSeats").innerText = `${left} of ${evt.seats} remaining`;
+  document.getElementById("modalEventPrice").innerText = isPaid(evt) ? `${formatPrice(evt)} · bank transfer after registering` : 'Free';
   document.querySelector("#eventDetailModal .modal-actions").classList.toggle("hidden", isAdmin());
 
   const regBtn = document.getElementById("modalRegisterBtn");
@@ -197,7 +199,7 @@ function openRegisterForm(evt) {
   form.reset();
   document.getElementById("regFormError").classList.add("hidden");
   document.getElementById("regFormEventTitle").textContent = evt.title;
-  document.getElementById("regFormEventMeta").textContent = `${evt.date} • ${evt.venue} • ${seatsLeft(evt)} seat${seatsLeft(evt) === 1 ? '' : 's'} left`;
+  document.getElementById("regFormEventMeta").textContent = `${evt.date} • ${evt.venue} • ${seatsLeft(evt)} seat${seatsLeft(evt) === 1 ? '' : 's'} left • ${formatPrice(evt)}`;
   document.getElementById("erName").value = activeUser.name || '';
   document.getElementById("erStudentId").value = activeUser.studentId || '';
   document.getElementById("erDept").value = activeUser.dept || '';
@@ -244,10 +246,18 @@ async function handleEventRegistration(e) {
     userState.registered = (data.registered || []).map(String);
     if (data.user) activeUser = { ...activeUser, ...data.user };
     closeRegisterForm();
-    showToast("You're registered! Your QR pass is in Event passes.");
     await fetchEvents();
+    await loadMyRegistrations(true);
     renderUserLists();
-    openEventDetailModal(id);
+    if (data.paymentRequired) {
+      // Paid event: go straight to the payment details
+      showToast("You're registered! Pay and upload your receipt to get your pass.");
+      closeEventDetailModal();
+      openQrModal(id);
+    } else {
+      showToast("You're registered! Your QR pass is in Event passes.");
+      openEventDetailModal(id);
+    }
   } catch (err) {
     showErr("Couldn't reach the server. Please try again.");
   } finally {
@@ -298,6 +308,8 @@ async function openQrModal(id) {
   document.getElementById("qrEventDate").innerText = evt.date;
   document.getElementById("qrHolderName").innerText = activeUser.name || activeUser.email;
   document.getElementById("qrHolderId").innerText = activeUser.studentId || '—';
+  document.getElementById("qrPassBox").classList.remove("hidden");
+  document.getElementById("payBox").classList.add("hidden");
   img.classList.add("hidden");
   checked.classList.add("hidden");
   msg.textContent = "Loading your pass…";
@@ -307,6 +319,7 @@ async function openQrModal(id) {
   try {
     const { ok, data } = await apiFetch(`/events/${encodeURIComponent(id)}/pass`);
     if (qrEventId !== id) return;                      // another pass was opened meanwhile
+    if (ok && !data.pass && data.status) return showPayment(data);   // paid event, not paid yet
     if (!ok || !data.pass) { msg.textContent = data.message || "Couldn't load your pass. Please try again."; return; }
     const link = new URL('verify.html', window.location.href).href + '?pass=' + encodeURIComponent(data.pass);
     img.src = drawPassQr(link);
@@ -319,16 +332,202 @@ async function openQrModal(id) {
   }
 }
 
-// ATTENDED COUNT (Overview): events where the student was checked in at the door
-let attendanceLoadedAt = 0;
-async function loadAttendance() {
-  if (!activeUser || isAdmin() || Date.now() - attendanceLoadedAt < 60 * 1000) return;
-  attendanceLoadedAt = Date.now();
+// PAYMENT DETAILS (paid event, not confirmed yet): amount, where to pay,
+// the transfer memo code, and "Upload payment receipt"
+function showPayment(data) {
+  document.getElementById("qrPassBox").classList.add("hidden");
+  document.getElementById("payBox").classList.remove("hidden");
+  showCardOption();
+  const st = data.status;
+  const status = document.getElementById("payStatus");
+  status.textContent = { pending: 'Payment needed', submitted: 'Receipt received · being checked', rejected: 'Payment not confirmed' }[st] || st;
+  status.className = 'pay-status ' + st;
+  document.getElementById("payAmount").textContent = '₩' + Number(data.amount || 0).toLocaleString('ko-KR');
+  document.getElementById("payInfo").textContent = data.paymentInfo || 'Ask the organizer (admin@kduevents.co.kr)';
+  document.getElementById("payRef").textContent = data.paymentRef || '—';
+  document.getElementById("payHint").textContent = st === 'submitted'
+    ? 'The organizer will check your receipt. Your QR pass appears here once the payment is confirmed, and you will get an email.'
+    : `Transfer the amount, write the code above in the transfer memo, then upload a screenshot of the receipt.${data.payBy ? ` Please pay by ${formatDateTime(data.payBy)}, or your seat is released.` : ''}`;
+  const note = document.getElementById("payNote");
+  note.classList.toggle("hidden", !(st === 'rejected' && data.paymentNote));
+  note.textContent = data.paymentNote ? `Organizer's note: ${data.paymentNote}` : '';
+  document.getElementById("payUploadBtn").textContent = st === 'submitted' ? 'Upload a different receipt' : 'Upload payment receipt';
+  document.getElementById("payMsg").classList.add("hidden");
+}
+
+// ---- PAY BY CARD (Toss Payments) ----
+// GET /api/payments/config says whether card payment is switched on (server has Toss keys).
+let paymentConfig = null;
+async function loadPaymentConfig() {
+  if (paymentConfig) return paymentConfig;
+  try {
+    const { ok, data } = await apiFetch('/payments/config');
+    paymentConfig = ok ? data : { cardEnabled: false };
+  } catch (e) {
+    return { cardEnabled: false };   // try again next time
+  }
+  return paymentConfig;
+}
+
+async function showCardOption() {
+  const box = document.getElementById("payCardBox");
+  document.getElementById("payCardMsg").classList.add("hidden");
+  const cfg = await loadPaymentConfig();
+  const on = Boolean(cfg.cardEnabled && cfg.clientKey && window.TossPayments);
+  box.classList.toggle("hidden", !on);
+  if (on && cfg.testMode) {
+    document.getElementById("payCardNote").textContent = 'TEST MODE: use a test card, no real money is taken · Korean cards, Toss Pay, KakaoPay · Visa, Mastercard, JCB, AMEX, UnionPay';
+  }
+}
+
+// Opens the Toss card window. international = the multilingual window for Visa / Mastercard / JCB / AMEX / UnionPay.
+// Toss then sends the student back to student-portal.html?pay=success|fail&payEvent=<id>.
+async function payByCard(international) {
+  const id = qrEventId;
+  const msg = document.getElementById("payCardMsg");
+  const say = (t) => { msg.textContent = t; msg.classList.remove("hidden"); };
+  msg.classList.add("hidden");
+  const cfg = await loadPaymentConfig();
+  if (!cfg.cardEnabled || !window.TossPayments) return say("Card payment isn't available right now. Please pay by bank transfer.");
+  document.querySelectorAll('.pay-card-btn').forEach(b => { b.disabled = true; });
+  try {
+    const { ok, data } = await apiFetch('/payments/card/start', { method: 'POST', body: JSON.stringify({ eventId: id }) });
+    if (!ok) return say(data.message || "Couldn't start the card payment.");
+    const back = new URL('student-portal.html', window.location.href);
+    const url = (result) => `${back.href}?pay=${result}&payEvent=${encodeURIComponent(id)}`;
+    const payment = TossPayments(cfg.clientKey).payment({ customerKey: data.customerKey });
+    await payment.requestPayment({
+      method: 'CARD',
+      amount: { currency: 'KRW', value: data.amount },
+      orderId: data.orderId,
+      orderName: data.orderName,
+      successUrl: url('success'),
+      failUrl: url('fail'),
+      customerName: data.customerName,
+      customerEmail: data.customerEmail,
+      card: international
+        ? { flowMode: 'DEFAULT', useEscrow: false, useCardPoint: false, useAppCardOnly: false, useInternationalCardOnly: true, language: 'EN' }
+        : { flowMode: 'DEFAULT', useEscrow: false, useCardPoint: false, useAppCardOnly: false }
+    });
+  } catch (err) {
+    // Closing the card window is not an error worth showing loudly
+    if (err && (err.code === 'USER_CANCEL' || err.code === 'PAY_PROCESS_CANCELED')) return say('Payment cancelled. You can try again.');
+    say(`Couldn't open the card window${err && err.message ? ` (${err.message})` : ''}. Please try again, or pay by bank transfer.`);
+  } finally {
+    document.querySelectorAll('.pay-card-btn').forEach(b => { b.disabled = false; });
+  }
+}
+
+// Back from the Toss card window: confirm the payment, then show the pass
+async function handleCardReturn() {
+  const p = new URLSearchParams(window.location.search);
+  const result = p.get('pay');
+  if (!result) return;
+  const eventIdBack = p.get('payEvent');
+  history.replaceState(null, '', window.location.pathname);   // clean the address bar
+  // Wait until the sign-in has been restored and the portal is shown
+  const ready = () => activeUser && !document.getElementById("mainPortalApp").classList.contains("hidden");
+  for (let i = 0; i < 100 && !ready(); i++) await new Promise(r => setTimeout(r, 200));
+  if (!activeUser) return;
+  await new Promise(r => setTimeout(r, 400));
+  if (result === 'fail') {
+    const code = p.get('code') || '';
+    return showToast(code === 'PAY_PROCESS_CANCELED' ? 'Card payment cancelled.' : (p.get('message') || 'The card payment did not go through. No money was taken.'), true);
+  }
+  showToast('Confirming your card payment…');
+  try {
+    const { ok, data } = await apiFetch('/payments/card/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ paymentKey: p.get('paymentKey'), orderId: p.get('orderId'), amount: Number(p.get('amount')) })
+    });
+    if (!ok) return showToast(data.message || "Couldn't confirm the card payment.", true);
+    showToast('Payment complete! Your QR pass is ready.');
+    await fetchEvents();
+    await loadMyRegistrations(true);
+    renderUserLists();
+    navigateTo('passes');
+    if (data.eventId || eventIdBack) openQrModal(data.eventId || eventIdBack);
+  } catch (e) {
+    showToast("Couldn't reach the server to confirm the payment. Please reload this page.", true);
+  }
+}
+document.addEventListener('DOMContentLoaded', handleCardReturn);
+
+// Receipt photo → smaller JPEG (max 1600px) → POST /api/events/:id/receipt
+async function handleReceiptFile(file) {
+  const input = document.getElementById("payReceiptInput");
+  const msg = document.getElementById("payMsg");
+  const btn = document.getElementById("payUploadBtn");
+  const say = (text, bad) => { msg.textContent = text; msg.className = 'pay-msg' + (bad ? ' bad' : ''); };
+  if (!file || !qrEventId) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { input.value = ''; return say('Please choose a JPG, PNG or WebP image.', true); }
+  if (file.size > 15 * 1024 * 1024) { input.value = ''; return say('That image is too large. Please choose one under 15 MB.', true); }
+  btn.disabled = true;
+  say('Uploading your receipt…');
+  try {
+    const dataUrl = await shrinkImage(file, 1600);
+    const id = qrEventId;
+    const { ok, data } = await apiFetch(`/events/${encodeURIComponent(id)}/receipt`, { method: 'POST', body: JSON.stringify({ image: dataUrl }) });
+    if (!ok) return say(data.message || "Couldn't upload the receipt.", true);
+    await loadMyRegistrations(true);
+    renderUserLists();
+    await openQrModal(id);
+    say(data.message || 'Receipt received.');
+  } catch (err) {
+    say("Couldn't upload the receipt. Please try again.", true);
+  } finally {
+    btn.disabled = false;
+    input.value = '';
+  }
+}
+
+function shrinkImage(file, maxSide) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale);
+        c.height = Math.round(img.naturalHeight * scale);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// THE STUDENT'S REGISTRATIONS: { eventId: { paymentStatus, checkedInAt } }
+// (button labels in Event passes + the "Attended" count on Overview)
+let myRegs = {};
+let myRegsLoadedAt = 0;
+async function loadMyRegistrations(force) {
+  if (!activeUser || isAdmin() || (!force && Date.now() - myRegsLoadedAt < 60 * 1000)) return;
+  myRegsLoadedAt = Date.now();
   try {
     const { ok, data } = await apiFetch('/events/me/registrations');
+    if (!ok || !Array.isArray(data)) return;
+    const before = JSON.stringify(myRegs);
+    myRegs = Object.fromEntries(data.map(r => [r.eventId, r]));
     const el = document.getElementById("statAttendedCount");
-    if (ok && Array.isArray(data) && el) el.textContent = data.filter(r => r.checkedInAt).length;
-  } catch (e) { /* keep the old number */ }
+    if (el) el.textContent = data.filter(r => r.checkedInAt).length;
+    if (!force && JSON.stringify(myRegs) !== before) renderUserLists();   // update the button labels
+  } catch (e) { /* keep what is shown */ }
+}
+
+function passButtonLabel(id) {
+  const st = (myRegs[id] || {}).paymentStatus;
+  if (st === 'pending' || st === 'rejected') return 'Pay & upload receipt';
+  if (st === 'submitted') return 'Payment being checked';
+  return 'Show pass';
 }
 
 function closeQrModal() {

@@ -22,10 +22,12 @@ const { connectDatabase } = require('./lib/db');
 const app = express();
 
 // ---- 1. Read JSON request bodies --------------------------------------------
-// Normal requests may be up to 100 KB. Banner uploads (/api/admin/images) set
-// their own bigger limit inside routes/admin.js, so they are skipped here.
+// Normal requests may be up to 100 KB. Image uploads set their own bigger limit
+// in their route, so they are skipped here: banners (/api/admin/images) and
+// payment receipts (/api/events/:id/receipt).
 const smallJson = express.json({ limit: '100kb' });
-app.use((req, res, next) => (req.path === '/api/admin/images' ? next() : smallJson(req, res, next)));
+const isUpload = (p) => p === '/api/admin/images' || /^\/api\/events\/[^/]+\/receipt$/.test(p);
+app.use((req, res, next) => (isUpload(req.path) ? next() : smallJson(req, res, next)));
 
 // ---- 2. Allow the website (GitHub Pages) to call this server ----------------
 app.use(cors());
@@ -37,6 +39,7 @@ connectDatabase();
 app.use('/api/events', require('./routes/events'));   // event listing + registration form
 app.use('/api/auth', require('./routes/auth'));       // sign up, sign in, restore session
 app.use('/api', require('./routes/student'));         // saved events, announcements
+app.use('/api/payments', require('./routes/payments'));  // card payments (Toss Payments)
 app.use('/api/admin', require('./routes/admin'));     // admin portal (dashboard, events, participant list…)
 app.use('/api/images', require('./routes/images'));   // uploaded event banners
 app.use('/api', require('./routes/newsletter'));      // newsletter sign-up + welcome email

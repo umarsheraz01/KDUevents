@@ -179,6 +179,10 @@ function getFeaturedEvent() {
     .sort((a, b) => new Date(a.startsAt || a.date) - new Date(b.startsAt || b.date))[0] || null;
 }
 
+// Ticket price: "₩10,000" for a paid event, "Free" otherwise
+const isPaid = (evt) => Number(evt && evt.price) > 0;
+const formatPrice = (evt) => isPaid(evt) ? '₩' + Number(evt.price).toLocaleString('ko-KR') : 'Free';
+
 // Spotlight card for the featured event. actionsHtml = the buttons to show.
 function featuredSpotlightHtml(evt, actionsHtml) {
   const taken = Number(evt.registeredCount) || 0;
@@ -197,6 +201,7 @@ function featuredSpotlightHtml(evt, actionsHtml) {
           <li><i data-lucide="map-pin"></i> ${escapeHtml(evt.venue)}</li>
           ${evt.dept ? `<li><i data-lucide="building-2"></i> ${escapeHtml(evt.dept)}</li>` : ''}
           <li><i data-lucide="users"></i> ${left > 0 ? `${left} of ${total} seats left` : 'Fully booked'}</li>
+          <li><i data-lucide="ticket"></i> ${escapeHtml(formatPrice(evt))}</li>
         </ul>
         <div class="featured-spotlight-actions">${actionsHtml || ''}</div>
       </div>

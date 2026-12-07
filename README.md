@@ -113,6 +113,22 @@ Every code file starts with a short header explaining what it does, and long fil
 
 ---
 
+### Card payments (Toss Payments)
+Paid events can be paid by **bank transfer + receipt** (always available) or **by card** through Toss Payments
+(Korean bank cards, Toss Pay, KakaoPay, and Visa / Mastercard / JCB / AMEX / UnionPay in the international window).
+Card payment appears only when the server has both keys:
+
+```
+TOSS_CLIENT_KEY=test_ck_...      # public key, opens the card window
+TOSS_SECRET_KEY=test_sk_...      # secret key, confirms payments on the server (never put it in the website files)
+```
+1. Create a free account at https://developers.tosspayments.com and copy the **API individual integration** test keys (test_ck / test_sk, not the widget gck/gsk keys).
+2. Put them in `.env` (local) **and** in Render → Environment, then restart / redeploy.
+3. Test keys move no real money. For real payments the organizer (e.g. the university or student council) needs a merchant contract with Toss Payments; then swap in the live_ck / live_sk keys. International cards may need to be enabled in that contract.
+Code: `routes/payments.js` (server) · `js/portal/student.js` section 4 (card window + return).
+
+---
+
 ## 4. Running it on your computer (no live site needed)
 
 The whole project, website and server, can run on one computer from VS Code. Nothing has to be online except the database (MongoDB Atlas). When the pages are opened from your own computer, `js/config.js` automatically sends every request to the local server at `http://localhost:5050` instead of Render.

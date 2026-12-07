@@ -15,13 +15,16 @@
 async function loadAdminData() {
   if (!isAdmin()) return;
   try {
-    const [summary, students, activity, updates] = await Promise.all([
+    const [summary, students, activity, updates, pending] = await Promise.all([
       apiFetch('/admin/summary'),
       apiFetch('/admin/students'),
       apiFetch('/admin/activity?limit=200'),
       apiFetch('/announcements'),
+      apiFetch('/admin/payments/pending'),
       fetchEvents()
     ]);
+    // { eventId: receipts waiting for approval } (badge on the event cards)
+    adminData.pendingPayments = pending.ok && pending.data && typeof pending.data === 'object' ? pending.data : {};
     if (!isAdmin()) return; // signed out while loading
     if (summary.ok) adminData.summary = summary.data;
     if (students.ok) adminData.students = students.data;
@@ -51,8 +54,12 @@ const ACTIVITY_ICONS = {
   signup: 'user-plus', login: 'log-in', admin_login: 'shield-check', register: 'ticket',
   password_reset_requested: 'mail', password_reset: 'key-round',
   cancel: 'x-circle', save: 'heart', event_created: 'calendar-plus', event_updated: 'image', event_deleted: 'trash-2',
-  update_posted: 'megaphone', update_deleted: 'trash-2', checkin: 'scan-line'
+  update_posted: 'megaphone', update_deleted: 'trash-2', checkin: 'scan-line',
+  payment_submitted: 'receipt', payment_approved: 'badge-check', payment_rejected: 'badge-x', payment_expired: 'hourglass'
 };
+
+// Receipts waiting for approval for one event
+const reviewCount = (evt) => (adminData.pendingPayments || {})[eventId(evt)] || 0;
 
 function activityItemHtml(a) {
   const icon = ACTIVITY_ICONS[a.type] || 'activity';
@@ -115,7 +122,7 @@ function renderAdminEvents() {
       const fid = escapeHtml(eventId(featured));
       spot.innerHTML = featuredSpotlightHtml(featured, `
         <button type="button" class="btn-gray flex-center" data-action="edit-event" data-id="${fid}"><i data-lucide="pencil"></i> Edit</button>
-        <button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendees</button>
+        <button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendees${reviewCount(featured) ? ` · ${reviewCount(featured)} to check` : ''}</button>
         <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${fid}"><i data-lucide="trash-2"></i> Delete</button>`);
     } else {
       spot.innerHTML = emptyState('No featured event. Edit an upcoming event and tick "Feature this event on the homepage" to make it the main event.');
@@ -142,8 +149,10 @@ function renderAdminEvents() {
       <div class="stat-card admin-event-card">
         <div class="admin-event-img"><img src="${escapeHtml(imageUrl(evt.image))}" alt="${escapeHtml(evt.title)}" loading="lazy"></div>
         ${evt.featured ? '<span class="featured-badge">★ Featured on homepage</span>' : ''}
+        ${reviewCount(evt) ? `<span class="review-badge">${reviewCount(evt)} payment${reviewCount(evt) === 1 ? '' : 's'} to check</span>` : ''}
         <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
         <h3>${escapeHtml(evt.title)}</h3>
+        <span class="ticket-tag ${isPaid(evt) ? 'paid' : 'free'}">${escapeHtml(formatPrice(evt))}</span>
         <p class="admin-event-meta">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)}</p>
         <div class="capacity-top"><span>Registered</span><span>${taken}/${total}</span></div>
         <div class="progress"><div class="progress-bar ${pct >= 90 ? 'full' : ''}" style="width:${pct}%"></div></div>
@@ -250,6 +259,9 @@ function startEditEvent(id) {
   document.getElementById("evSeats").value = evt.seats || '';
   document.getElementById("evDescription").value = evt.description || '';
   document.getElementById("evFeatured").checked = !!evt.featured;
+  document.getElementById("evPrice").value = Number(evt.price) || '';
+  document.getElementById("evPaymentInfo").value = evt.paymentInfo || '';
+  togglePaymentInfo();
   showCurrentPoster();
 
   document.getElementById("adminEventFormTitle").textContent = `Edit event: ${evt.title}`;
@@ -261,9 +273,18 @@ function startEditEvent(id) {
   document.getElementById("evTitle").focus({ preventScroll: true });
 }
 
+// Payment details are only needed (and shown) when the ticket price is above 0
+function togglePaymentInfo() {
+  const paid = Number(document.getElementById("evPrice").value) > 0;
+  document.getElementById("evPaymentInfoGroup").classList.toggle("hidden", !paid);
+  document.getElementById("evPaymentInfo").required = paid;
+}
+document.addEventListener('DOMContentLoaded', () => { if (document.getElementById("evPrice")) togglePaymentInfo(); });
+
 function cancelEditEvent() {
   editingEvent = null;
   document.getElementById("adminEventForm").reset();
+  togglePaymentInfo();
   clearBanner();
   document.getElementById("adminEventError").classList.add("hidden");
   document.getElementById("adminEventFormTitle").textContent = "Create a new event";
@@ -331,7 +352,9 @@ async function handleSaveEvent(e) {
     seats: document.getElementById("evSeats").value,
     image: document.getElementById("evImage").value.trim(),
     description: document.getElementById("evDescription").value.trim(),
-    featured: document.getElementById("evFeatured").checked
+    featured: document.getElementById("evFeatured").checked,
+    price: Number(document.getElementById("evPrice").value) || 0,
+    paymentInfo: document.getElementById("evPaymentInfo").value.trim()
   };
 
   const btn = document.getElementById("adminEventSubmit");
@@ -564,7 +587,9 @@ function renderAttendees() {
 
   const total = Number(evt.seats) || 0;
   const came = data.filter(st => st.checkedInAt).length;
-  document.getElementById("attendeesCount").textContent = `${data.length} of ${total} seats taken • ${came} checked in`;
+  const toCheck = data.filter(st => st.paymentStatus === 'submitted').length;
+  document.getElementById("attendeesCount").textContent = `${data.length} of ${total} seats taken • ${came} checked in`
+    + (isPaid(evt) ? ` • ${data.filter(st => st.paymentStatus === 'paid').length} paid${toCheck ? ` • ${toCheck} receipt${toCheck === 1 ? '' : 's'} to check` : ''}` : '');
 
   // Attendance per department (click a row to show only that department)
   document.getElementById("attendeesDeptSummary").innerHTML = names.length ? `
@@ -591,12 +616,16 @@ function renderAttendees() {
           ${st.note ? `<em class="attendee-note">“${escapeHtml(st.note)}”</em>` : ''}
         </div>
         <div class="attendee-side">
-          ${st.checkedInAt ? `<span class="in-badge">✓ In ${escapeHtml(shortTime(st.checkedInAt))}</span>` : ''}
+          <span class="badge-row">
+            ${st.paymentStatus && st.paymentStatus !== 'free' ? `<span class="pay-badge ${escapeHtml(st.paymentStatus)}">${escapeHtml(PAY_LABELS[st.paymentStatus] || st.paymentStatus)}</span>` : ''}
+            ${st.checkedInAt ? `<span class="in-badge">✓ In ${escapeHtml(shortTime(st.checkedInAt))}</span>` : ''}
+          </span>
           ${st.phone ? `<span class="attendee-phone">${escapeHtml(st.phone)}</span>` : ''}
+          ${st.paymentMethod === 'card'
+            ? `<span class="attendee-time">Paid by card${st.cardInfo ? ' · ' + escapeHtml(st.cardInfo) : ''}${st.amount ? ' · ₩' + Number(st.amount).toLocaleString('ko-KR') : ''}</span>`
+            : (st.paymentRef ? `<span class="attendee-time">Memo ${escapeHtml(st.paymentRef)}${st.amount ? ' · ₩' + Number(st.amount).toLocaleString('ko-KR') : ''}</span>` : '')}
           ${st.registeredAt ? `<span class="attendee-time">${escapeHtml(formatDateTime(st.registeredAt))}</span>` : ''}
-          ${st.regId ? (st.checkedInAt
-            ? `<button type="button" class="link-btn" data-att="undo" data-reg="${escapeHtml(st.regId)}">Undo check-in</button>`
-            : `<button type="button" class="btn-gray att-btn" data-att="checkin" data-reg="${escapeHtml(st.regId)}">Check in</button>`) : ''}
+          ${attendeeButtons(st)}
         </div>
       </div>`;
 
@@ -608,6 +637,23 @@ function renderAttendees() {
     return `<h4 class="dept-heading">${escapeHtml(d)} <span>${depts[d].came} of ${depts[d].registered} checked in</span></h4>` + rows.map(row).join('');
   }).join('');
   refreshIcons();
+}
+
+const PAY_LABELS = { pending: 'Awaiting payment', submitted: 'Receipt to check', paid: 'Paid', rejected: 'Payment rejected' };
+const UNPAID_STATUSES = ['pending', 'submitted', 'rejected'];
+
+// Buttons next to a student: payment (paid events) and check-in
+function attendeeButtons(st) {
+  if (!st.regId) return '';
+  const reg = escapeHtml(st.regId);
+  const b = [];
+  if (['submitted', 'rejected'].includes(st.paymentStatus)) b.push(`<button type="button" class="btn-gray att-btn" data-att="receipt" data-reg="${reg}">View receipt</button>`);
+  if (UNPAID_STATUSES.includes(st.paymentStatus)) b.push(`<button type="button" class="btn-primary att-btn" data-att="approve" data-reg="${reg}">Approve payment</button>`);
+  if (st.paymentStatus === 'submitted') b.push(`<button type="button" class="btn-danger att-btn" data-att="reject" data-reg="${reg}">Reject</button>`);
+  if (!UNPAID_STATUSES.includes(st.paymentStatus)) b.push(st.checkedInAt
+    ? `<button type="button" class="link-btn" data-att="undo" data-reg="${reg}">Undo check-in</button>`
+    : `<button type="button" class="btn-gray att-btn" data-att="checkin" data-reg="${reg}">Check in</button>`);
+  return `<div class="attendee-actions">${b.join('')}</div>`;
 }
 
 // Click a department row → show only that department
@@ -625,13 +671,47 @@ document.addEventListener('click', async (e) => {
   if (!btn) return;
   const st = attendeesCache.list.find(x => x.regId === btn.dataset.reg);
   if (!st) return;
-  const undo = btn.dataset.att === 'undo';
-  if (undo && !confirm(`Undo the check-in of ${st.name || st.email}?`)) return;
+  const action = btn.dataset.att;
+
+  // View the receipt (it needs the admin login, so it is fetched, then opened)
+  if (action === 'receipt') {
+    const win = window.open('', '_blank');
+    try {
+      const res = await fetch(`${API_BASE}/admin/registrations/${encodeURIComponent(st.regId)}/receipt`, { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) { if (win) win.close(); return showToast("Couldn't open the receipt.", true); }
+      const url = URL.createObjectURL(await res.blob());
+      if (win) win.location.href = url; else window.open(url, '_blank');
+    } catch (err) {
+      if (win) win.close();
+      showToast("Couldn't reach the server.", true);
+    }
+    return;
+  }
+
+  let path, body;
+  if (action === 'approve') {
+    if (!confirm(`Approve the payment of ${st.name || st.email}${st.paymentRef ? ` (memo ${st.paymentRef})` : ''}? Their QR pass will appear and they will get an email.`)) return;
+    path = 'payment'; body = { action: 'approve' };
+  } else if (action === 'reject') {
+    const note = prompt(`Why can't this payment be confirmed? ${st.name || st.email} will see this message.`, 'The amount or the transfer memo does not match. Please check and upload the receipt again.');
+    if (note === null) return;
+    path = 'payment'; body = { action: 'reject', note };
+  } else {
+    const undo = action === 'undo';
+    if (undo && !confirm(`Undo the check-in of ${st.name || st.email}?`)) return;
+    path = 'checkin'; body = { undo };
+  }
   btn.disabled = true;
   try {
-    const { ok, data } = await apiFetch(`/admin/registrations/${encodeURIComponent(st.regId)}/checkin`, { method: 'POST', body: JSON.stringify({ undo }) });
-    if (!ok) return showToast(data.message || "Couldn't update the check-in.", true);
-    st.checkedInAt = data.checkedInAt;
+    const { ok, data } = await apiFetch(`/admin/registrations/${encodeURIComponent(st.regId)}/${path}`, { method: 'POST', body: JSON.stringify(body) });
+    if (!ok) return showToast(data.message || "Couldn't save the change.", true);
+    if (path === 'payment') {
+      st.paymentStatus = data.paymentStatus; st.paidAt = data.paidAt; st.paymentNote = data.paymentNote;
+      showToast(data.paymentStatus === 'paid' ? "Payment approved. The student's pass is ready." : 'Payment rejected. The student was told why.');
+      apiFetch('/admin/payments/pending').then(r => { if (r.ok) { adminData.pendingPayments = r.data; renderAdminEvents(); refreshIcons(); } });
+    } else {
+      st.checkedInAt = data.checkedInAt;
+    }
     renderAttendees();
   } catch (err) {
     showToast("Couldn't reach the server. Please try again.", true);
@@ -654,9 +734,10 @@ function downloadAttendeesCsv() {
     if (/^[=+\-@]/.test(t)) t = "'" + t; // stop spreadsheet formulas
     return '"' + t.replace(/"/g, '""') + '"';
   };
-  const rows = [["#", "Department", "Name", "Email", "Student ID", "Phone", "Note", "Registered at", "Attended", "Checked in at"]];
+  const rows = [["#", "Department", "Name", "Email", "Student ID", "Phone", "Note", "Registered at", "Payment", "Paid by", "Amount (KRW)", "Transfer memo", "Attended", "Checked in at"]];
   rowsIn.forEach((st, i) => rows.push([i + 1, deptOf(st), st.name, st.email, st.studentId, st.phone, st.note,
-    st.registeredAt ? formatDateTime(st.registeredAt) : '', st.checkedInAt ? 'Yes' : 'No', st.checkedInAt ? formatDateTime(st.checkedInAt) : '']));
+    st.registeredAt ? formatDateTime(st.registeredAt) : '', st.paymentStatus === 'free' ? 'Free' : (PAY_LABELS[st.paymentStatus] || ''), st.paymentMethod === 'card' ? 'Card' + (st.cardInfo ? ' (' + st.cardInfo + ')' : '') : (st.paymentMethod === 'transfer' ? 'Bank transfer' : ''), st.amount || '', st.paymentRef || '',
+    st.checkedInAt ? 'Yes' : 'No', st.checkedInAt ? formatDateTime(st.checkedInAt) : '']));
   const csv = '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
