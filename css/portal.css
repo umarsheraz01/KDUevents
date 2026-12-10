@@ -1873,3 +1873,9 @@ a.sidebar-brand:hover .brand-title { opacity: 0.85; }
 .pay-card-note { font-size: 11px; color: #94a3b8; margin: 2px 0 6px; line-height: 1.4; }
 .pay-or { display: flex; align-items: center; gap: 10px; margin: 12px 0 10px; color: #94a3b8; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .pay-or::before, .pay-or::after { content: ""; flex: 1; height: 1px; background: rgba(255, 255, 255, 0.18); }
+
+/* Department heads: hide what only the main admin can use (body.dept-head is set in js/portal/auth.js) */
+.dept-head .main-admin-only { display: none !important; }
+.students-filter { display: flex; gap: 10px; flex-wrap: wrap; }
+.students-filter .search-box { flex: 1 1 260px; }
+.students-filter select { padding: 10px 12px; font-size: 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; color: #0f172a; }

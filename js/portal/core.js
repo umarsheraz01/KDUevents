@@ -52,6 +52,8 @@ const ADMIN_TABS = {
   'admin-overview': 'Admin dashboard', 'admin-events': 'Manage events', 'admin-students': 'Students',
   'admin-activity': 'Activity log', 'admin-updates': 'Send updates'
 };
+// Department heads: no Activity log, no Send updates (main admin only)
+const DEPT_TABS = { 'admin-overview': 'Department dashboard', 'admin-events': 'Events & attendance', 'admin-students': 'Students' };
 const TAB_LABELS = { ...STUDENT_TABS, ...ADMIN_TABS };
 
 // ---- Shared state (used by every portal file) ----
@@ -71,7 +73,11 @@ async function apiFetch(path, options = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
-const isAdmin = () => Boolean(activeUser && activeUser.role === 'admin');
+// isAdmin: anyone using the admin portal (the main admin OR a department head)
+const isAdmin = () => Boolean(activeUser && (activeUser.role === 'admin' || activeUser.role === 'dept'));
+// The main admin can do everything; a department head only sees their own department
+const isMainAdmin = () => Boolean(activeUser && activeUser.role === 'admin');
+const isDeptHead = () => Boolean(activeUser && activeUser.role === 'dept');
 
 // Uploaded banners are stored on our server as "/api/images/<id>"; links are used as-is
 const SERVER_ORIGIN = API_BASE.replace(/\/api\/?$/, '');

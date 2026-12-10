@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal - Admin</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=13">
+  <link rel="stylesheet" href="css/portal.css?v=15">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="admin">
@@ -43,12 +43,12 @@
         <!-- Admin navigation -->
         <nav class="nav-menu" id="adminNav">
           <button type="button" onclick="navigateTo('admin-overview')" id="nav-admin-overview"><i data-lucide="layout-dashboard"></i> Dashboard</button>
-          <button type="button" onclick="navigateTo('admin-events')" id="nav-admin-events"><i data-lucide="calendar-plus"></i> Manage events</button>
+          <button type="button" onclick="navigateTo('admin-events')" id="nav-admin-events"><i data-lucide="calendar-plus"></i> <span id="navEventsLabel">Manage events</span></button>
           <!-- Door check-in: opens the scanner page in this tab, already signed in (verify.html) -->
           <button type="button" onclick="location.href='verify.html'" id="nav-door-checkin"><i data-lucide="scan-line"></i> Door check-in</button>
           <button type="button" onclick="navigateTo('admin-students')" id="nav-admin-students"><i data-lucide="users"></i> Students</button>
-          <button type="button" onclick="navigateTo('admin-activity')" id="nav-admin-activity"><i data-lucide="activity"></i> Activity log</button>
-          <button type="button" onclick="navigateTo('admin-updates')" id="nav-admin-updates"><i data-lucide="megaphone"></i> Send updates</button>
+          <button type="button" onclick="navigateTo('admin-activity')" id="nav-admin-activity" class="main-admin-only"><i data-lucide="activity"></i> Activity log</button>
+          <button type="button" onclick="navigateTo('admin-updates')" id="nav-admin-updates" class="main-admin-only"><i data-lucide="megaphone"></i> Send updates</button>
         </nav>
       </div>
 
@@ -83,10 +83,10 @@
         <!-- ================= ADMIN: DASHBOARD ================= -->
         <section id="tab-admin-overview" class="tab-content">
           <div class="hero-banner hero-admin">
-            <span class="dept-tag">Administration</span>
-            <h2>Welcome back, Admin.</h2>
+            <span class="dept-tag" id="adminDeptTag">Administration</span>
+            <h2 id="adminWelcomeHeading">Welcome back, Admin.</h2>
             <p id="adminOverviewSubText">Loading the latest numbers…</p>
-            <div class="hero-actions">
+            <div class="hero-actions main-admin-only">
               <button type="button" onclick="navigateTo('admin-events')" class="btn-red flex-center"><i data-lucide="plus"></i> Create event</button>
               <button type="button" onclick="navigateTo('admin-updates')" class="btn-ghost flex-center"><i data-lucide="megaphone"></i> Send update</button>
             </div>
@@ -96,11 +96,11 @@
             <div class="stat-card"><i data-lucide="users" class="stat-icon"></i><strong id="adminStatStudents">–</strong><span>Students</span></div>
             <div class="stat-card"><i data-lucide="calendar" class="stat-icon"></i><strong id="adminStatEvents">–</strong><span>Events</span></div>
             <div class="stat-card"><i data-lucide="ticket" class="stat-icon"></i><strong id="adminStatRegistrations">–</strong><span>Registrations</span></div>
-            <div class="stat-card"><i data-lucide="megaphone" class="stat-icon"></i><strong id="adminStatUpdates">–</strong><span>Updates sent</span></div>
+            <div class="stat-card"><i data-lucide="megaphone" class="stat-icon"></i><strong id="adminStatUpdates">–</strong><span id="adminStatUpdatesLabel">Updates sent</span></div>
           </div>
 
           <div class="admin-columns">
-            <div class="panel-card">
+            <div class="panel-card main-admin-only">
               <div class="section-head">
                 <h3>Recent activity</h3>
                 <button type="button" onclick="navigateTo('admin-activity')" class="link-btn">View all</button>
@@ -121,11 +121,12 @@
         <section id="tab-admin-events" class="tab-content hidden">
           <div class="section-title">
             <span class="sub-eyebrow">Event Management</span>
-            <h2>Manage events</h2>
-            <p>Publish new events for students, edit their details, and remove ones that are no longer running.</p>
+            <h2 id="eventsTabTitle">Manage events</h2>
+            <p id="eventsTabIntro">Publish new events for students, edit their details, and remove ones that are no longer running.</p>
           </div>
 
-          <div class="panel-card" id="adminEventPanel">
+          <!-- Creating / editing events: main admin only (hidden for department heads) -->
+          <div class="panel-card main-admin-only" id="adminEventPanel">
             <div class="section-head">
               <h3 id="adminEventFormTitle">Create a new event</h3>
             </div>
@@ -236,13 +237,15 @@
           <div class="section-title">
             <span class="sub-eyebrow">Community</span>
             <h2>Students</h2>
-            <p>Everyone who has created a student account on the portal.</p>
+            <p id="adminStudentsIntro">Everyone who has created a student account on the portal.</p>
           </div>
-          <div class="filter-bar filter-bar-single">
+          <div class="filter-bar filter-bar-single students-filter">
             <div class="search-box">
               <i data-lucide="search"></i>
               <input type="text" id="adminStudentSearch" oninput="renderAdminStudents()" placeholder="Search by name, email, ID or department...">
             </div>
+            <!-- Main admin: show one department (department heads only ever see their own) -->
+            <select id="adminStudentDept" class="main-admin-only" onchange="renderAdminStudents()" aria-label="Department"></select>
           </div>
           <div class="results-count" id="adminStudentsCount"></div>
           <div class="table-wrap">
@@ -323,7 +326,7 @@
         <span id="attendeesCount" class="muted-count"></span>
         <div class="attendees-tools">
           <!-- Show one department's list (and download only that one) -->
-          <select id="attendeesDept" onchange="renderAttendees()" aria-label="Department"></select>
+          <select id="attendeesDept" class="main-admin-only" onchange="renderAttendees()" aria-label="Department"></select>
           <button type="button" id="attendeesCsvBtn" class="btn-gray flex-center" onclick="downloadAttendeesCsv()" disabled><i data-lucide="download"></i> Download CSV</button>
         </div>
       </div>
@@ -338,9 +341,9 @@
 
   <!-- JavaScript: server address, then the portal files (order matters) -->
   <script src="js/config.js?v=2"></script>
-  <script src="js/portal/core.js?v=7"></script>        <!-- settings, shared state, helpers -->
-  <script src="js/portal/auth.js?v=5"></script>        <!-- sign in / sign up / session -->
-  <script src="js/portal/navigation.js?v=5"></script>  <!-- sidebar, tabs, card buttons -->
-  <script src="js/portal/admin.js?v=16"></script>       <!-- admin portal + participant list -->
+  <script src="js/portal/core.js?v=8"></script>        <!-- settings, shared state, helpers -->
+  <script src="js/portal/auth.js?v=6"></script>        <!-- sign in / sign up / session -->
+  <script src="js/portal/navigation.js?v=7"></script>  <!-- sidebar, tabs, card buttons -->
+  <script src="js/portal/admin.js?v=18"></script>       <!-- admin portal + participant list -->
 </body>
 </html>

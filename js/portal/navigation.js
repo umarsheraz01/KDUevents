@@ -31,7 +31,7 @@ window.addEventListener('resize', () => {
 function navigateTo(tabName) {
   toggleSidebar(false);
   // Students can't open admin tabs and the admin doesn't see student tabs
-  const allowed = isAdmin() ? ADMIN_TABS : STUDENT_TABS;
+  const allowed = isDeptHead() ? DEPT_TABS : (isAdmin() ? ADMIN_TABS : STUDENT_TABS);
   if (!allowed[tabName]) tabName = isAdmin() ? 'admin-overview' : 'overview';
 
   Object.keys(TAB_LABELS).forEach(tab => {
@@ -41,7 +41,7 @@ function navigateTo(tabName) {
     if (navEl) navEl.classList.toggle("active", tab === tabName);
   });
 
-  document.getElementById("headerBreadcrumbTitle").innerText = TAB_LABELS[tabName] || tabName;
+  document.getElementById("headerBreadcrumbTitle").innerText = (isDeptHead() ? DEPT_TABS[tabName] : TAB_LABELS[tabName]) || tabName;
 
   window.scrollTo(0, 0);
   if (isAdmin()) renderAdminAll();
@@ -51,9 +51,9 @@ function navigateTo(tabName) {
   refreshIcons();
 }
 
-// The bell in the top bar: students → Notifications, admin → Activity log
+// The bell in the top bar: students → Notifications, admin → Activity log, department head → dashboard
 function handleBellClick() {
-  navigateTo(isAdmin() ? 'admin-activity' : 'notifications');
+  navigateTo(isDeptHead() ? 'admin-overview' : (isAdmin() ? 'admin-activity' : 'notifications'));
 }
 
 // =============================================================================

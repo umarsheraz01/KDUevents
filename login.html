@@ -6,8 +6,8 @@
   =============================================================================
   login.html — SIGN IN (Student Portal / Admin Portal tabs)
   -----------------------------------------------------------------------------
-  After signing in, students go to student-portal.html and the admin goes to
-  admin-portal.html. "Create an account" links to signup.html.
+  After signing in, students go to student-portal.html; the admin and the
+  department heads (Admin Portal tab) go to admin-portal.html. "Create an account" links to signup.html.
   "Forgot password?" (students only) links to reset-password.html.
   Scripts: js/config.js → js/portal/core.js → js/portal/auth.js
   Styles:  css/portal.css
@@ -91,7 +91,7 @@
 
   <!-- JavaScript: server address, then the portal files (order matters) -->
   <script src="js/config.js?v=2"></script>
-  <script src="js/portal/core.js?v=2"></script>        <!-- settings, shared state, helpers -->
-  <script src="js/portal/auth.js?v=5"></script>        <!-- sign in / sign up / session -->
+  <script src="js/portal/core.js?v=8"></script>        <!-- settings, shared state, helpers -->
+  <script src="js/portal/auth.js?v=6"></script>        <!-- sign in / sign up / session -->
 </body>
 </html>

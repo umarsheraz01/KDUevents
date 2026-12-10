@@ -44,7 +44,7 @@ function goTo(url) {
 
 // The right portal for an account: admin → admin-portal.html, student → student-portal.html
 function portalUrlFor(role) {
-  return role === 'admin' ? PAGES.admin : PAGES.student + eventQuery();
+  return role === 'admin' || role === 'dept' ? PAGES.admin : PAGES.student + eventQuery();
 }
 
 // Asks the server who this token belongs to. Returns the { user, state } or null.
@@ -73,7 +73,7 @@ async function restoreSession() {
   }
 
   // Student on the admin page, or the admin on the student page → the right portal
-  const wanted = data.user.role === 'admin' ? 'admin' : 'student';
+  const wanted = data.user.role === 'admin' || data.user.role === 'dept' ? 'admin' : 'student';
   if (PAGE !== wanted) return goTo(portalUrlFor(data.user.role));
 
   activeUser = data.user;
@@ -301,8 +301,10 @@ function updateUserUI() {
 
   document.getElementById("userAvatar").innerText = initials;
   document.getElementById("userNameLabel").innerText = nameStr;
-  document.getElementById("userAccountTypeLabel").innerText = adminAccount ? 'Admin Account' : 'Student Account';
-  document.getElementById("sidebarRoleTag").innerText = adminAccount ? 'Admin Portal' : 'Student Portal';
+  document.getElementById("userAccountTypeLabel").innerText = isDeptHead() ? activeUser.dept : (adminAccount ? 'Admin Account' : 'Student Account');
+  document.getElementById("sidebarRoleTag").innerText = isDeptHead() ? 'Department Head Portal' : (adminAccount ? 'Admin Portal' : 'Student Portal');
+  // Department heads: hide everything marked "main-admin-only" (see css/portal.css)
+  document.body.classList.toggle("dept-head", isDeptHead());
   if (adminAccount) return;
   document.getElementById("overviewDeptTag").innerText = activeUser.dept || "Smart Computing";
   document.getElementById("overviewWelcomeHeading").innerText = `${activeUser.firstVisit ? 'Welcome' : 'Welcome back'}, ${nameStr.split(' ')[0]}.`;

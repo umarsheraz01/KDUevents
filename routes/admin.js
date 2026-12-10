@@ -1,32 +1,35 @@
 // =============================================================================
-// routes/admin.js — EVERYTHING ONLY THE ADMIN CAN DO
+// routes/admin.js — THE ADMIN PORTAL'S SERVER SIDE
 // -----------------------------------------------------------------------------
-// Every route in this file is protected by requireAdmin (the "router.use"
-// line below), so students and visitors get "Admin access only".
+// Two kinds of accounts use these routes (students and visitors get "Admin access only"):
+//   MAIN ADMIN       everything below
+//   DEPARTMENT HEAD  only their own department: dashboard numbers, students,
+//                    attendance lists and check-in for students of that department.
+//                    Routes marked [main admin] refuse department heads.
 //
 // GET    /api/admin/summary                 dashboard numbers + recent activity
 // GET    /api/admin/students                list of student accounts
-// GET    /api/admin/activity                activity log
-// POST   /api/admin/events                  create an event
-// DELETE /api/admin/events/:id              delete an event (+ its registrations and banner)
-// PUT    /api/admin/events/:id              edit an event (date, details, poster…)
+// GET    /api/admin/activity                activity log                         [main admin]
+// POST   /api/admin/events                  create an event                      [main admin]
+// DELETE /api/admin/events/:id              delete an event (+ its registrations and banner) [main admin]
+// PUT    /api/admin/events/:id              edit an event (date, details, poster…) [main admin]
 // GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event (department, payment, check-in)
-// GET    /api/admin/payments/pending        how many receipts wait for approval, per event
-// GET    /api/admin/registrations/:id/receipt   the student's payment receipt (image)
-// POST   /api/admin/registrations/:id/payment   approve or reject a payment
+// GET    /api/admin/payments/pending        how many receipts wait for approval, per event [main admin]
+// GET    /api/admin/registrations/:id/receipt   the student's payment receipt (image) [main admin]
+// POST   /api/admin/registrations/:id/payment   approve or reject a payment         [main admin]
 // GET    /api/admin/verify?pass=CODE        DOOR CHECK: is this QR pass valid?
 // POST   /api/admin/verify                  DOOR CHECK: let the student in (check in)
 // POST   /api/admin/registrations/:id/checkin   check a student in by hand (or undo)
-// POST   /api/admin/images                  upload an event banner
-// POST   /api/admin/announcements           send an update to all students
-// DELETE /api/admin/announcements/:id       remove an update
+// POST   /api/admin/images                  upload an event banner               [main admin]
+// POST   /api/admin/announcements           send an update to all students       [main admin]
+// DELETE /api/admin/announcements/:id       remove an update                     [main admin]
 // =============================================================================
 const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
 
 const { DEFAULT_IMAGE } = require('../lib/db');
-const { requireAdmin } = require('../lib/auth');
+const { requireStaff } = require('../lib/auth');
 const { cleanText, logActivity, registrationCounts, readPassCode, UNPAID } = require('../lib/helpers');
 const { sendMail, mailerReady } = require('../lib/mailer');
 const paymentEmail = require('../lib/emails/payment-email');
@@ -43,14 +46,35 @@ const imageJson = express.json({ limit: '4mb' });
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
 
-// Only the admin may use any route below
-router.use(requireAdmin);
+// The main admin or a department head may use the routes below
+router.use(requireStaff);
+
+// [main admin] routes: department heads get "Main admin only"
+function mainAdminOnly(req, res, next) {
+  if (req.user.role !== 'admin') return res.status(403).json({ message: 'Only the main admin can do this.' });
+  next();
+}
+// The department a request is limited to ('' = main admin, sees every department)
+const deptOf = (req) => (req.user.role === 'dept' ? req.user.dept : '');
+const sameDept = (a, b) => String(a || '').trim() === String(b || '').trim();
 
 // =============================================================================
 // DASHBOARD, STUDENTS, ACTIVITY LOG
 // =============================================================================
 router.get('/summary', async (req, res) => {
   try {
+    const dept = deptOf(req);
+    if (dept) {
+      // Department head: numbers for their department only
+      const [students, eventIds, announcements] = await Promise.all([
+        User.countDocuments({ role: { $ne: 'admin' }, dept }),
+        Event.find().distinct('_id'),
+        Announcement.countDocuments()
+      ]);
+      const registrations = await Registration.countDocuments({ dept, eventId: { $in: eventIds.map(String) } });
+      const checkedIn = await Registration.countDocuments({ dept, checkedInAt: { $ne: null } });
+      return res.json({ students, events: eventIds.length, registrations, announcements, checkedIn, dept, recent: [] });
+    }
     const [students, eventIds, announcements, recent, counts] = await Promise.all([
       User.countDocuments({ role: { $ne: 'admin' } }),
       Event.find().distinct('_id'),
@@ -69,7 +93,8 @@ router.get('/summary', async (req, res) => {
 
 router.get('/students', async (req, res) => {
   try {
-    const users = await User.find({ role: { $ne: 'admin' } }).sort({ createdAt: -1 }).lean();
+    const dept = deptOf(req);
+    const users = await User.find({ role: { $ne: 'admin' }, ...(dept && { dept }) }).sort({ createdAt: -1 }).lean();
     res.json(users.map(u => ({
       _id: String(u._id), name: u.name, email: u.email, studentId: u.studentId, dept: u.dept,
       registeredCount: (u.registered || []).length, savedCount: (u.saved || []).length,
@@ -80,7 +105,7 @@ router.get('/students', async (req, res) => {
   }
 });
 
-router.get('/activity', async (req, res) => {
+router.get('/activity', mainAdminOnly, async (req, res) => {
   try {
     const limit = Math.min(Number(req.query.limit) || 100, 300);
     res.json(await Activity.find().sort({ createdAt: -1 }).limit(limit).lean());
@@ -144,7 +169,7 @@ async function deleteUploadedImage(src) {
   if (match) await Image.findByIdAndDelete(match[1]).catch(() => {});
 }
 
-router.post('/events', async (req, res) => {
+router.post('/events', mainAdminOnly, async (req, res) => {
   try {
     const { error, fields } = readEventFields(req.body, false);
     if (error) return res.status(400).json({ message: error });
@@ -159,7 +184,7 @@ router.post('/events', async (req, res) => {
 });
 
 // EDIT AN EVENT: same fields as creating one
-router.put('/events/:id', async (req, res) => {
+router.put('/events/:id', mainAdminOnly, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found.' });
     const { error, fields } = readEventFields(req.body, true);
@@ -187,7 +212,7 @@ router.put('/events/:id', async (req, res) => {
   }
 });
 
-router.delete('/events/:id', async (req, res) => {
+router.delete('/events/:id', mainAdminOnly, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found.' });
     const evt = await Event.findByIdAndDelete(req.params.id);
@@ -211,9 +236,10 @@ router.delete('/events/:id', async (req, res) => {
 router.get('/events/:id/attendees', async (req, res) => {
   try {
     const id = String(req.params.id);
+    const dept = deptOf(req);   // department heads see only their own department
     const [regs, users] = await Promise.all([
-      Registration.find({ eventId: id }).sort({ createdAt: 1 }).lean(),
-      User.find({ registered: id }).lean()
+      Registration.find({ eventId: id, ...(dept && { dept }) }).sort({ createdAt: 1 }).lean(),
+      User.find({ registered: id, ...(dept && { dept }) }).lean()
     ]);
     const list = regs.map(r => ({
       regId: String(r._id), name: r.name, email: r.email, studentId: r.studentId, dept: r.dept, phone: r.phone, note: r.note, registeredAt: r.createdAt, checkedInAt: r.checkedInAt || null,
@@ -236,7 +262,7 @@ router.get('/events/:id/attendees', async (req, res) => {
 // PAYMENTS (paid events): see the receipt, then approve or reject
 // =============================================================================
 // { eventId: number of receipts waiting } (badge on each event card)
-router.get('/payments/pending', async (req, res) => {
+router.get('/payments/pending', mainAdminOnly, async (req, res) => {
   try {
     const rows = await Registration.aggregate([
       { $match: { paymentStatus: 'submitted' } },
@@ -249,7 +275,7 @@ router.get('/payments/pending', async (req, res) => {
 });
 
 // The receipt image (receipts are private: only this admin route serves them)
-router.get('/registrations/:id/receipt', async (req, res) => {
+router.get('/registrations/:id/receipt', mainAdminOnly, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Receipt not found.' });
     const r = await Receipt.findOne({ registration: req.params.id }).sort({ createdAt: -1 });
@@ -263,7 +289,7 @@ router.get('/registrations/:id/receipt', async (req, res) => {
 });
 
 // Body: { action: "approve" | "reject", note }
-router.post('/registrations/:id/payment', async (req, res) => {
+router.post('/registrations/:id/payment', mainAdminOnly, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Registration not found.' });
     const reg = await Registration.findById(req.params.id);
@@ -314,7 +340,8 @@ async function passDetails(reg) {
   };
 }
 
-// valid | already | wrong-event | unpaid   (or 404 "invalid" when the pass doesn't exist / was cancelled)
+// valid | already | wrong-event | unpaid | other-dept   (or 404 "invalid" when the pass doesn't exist / was cancelled)
+// A department head can only check in students of their own department ("other-dept").
 // Optional ?eventId=…: the event the door is for; a pass for another event is "wrong-event".
 const wrongEvent = (reg, eventId) => Boolean(eventId) && String(reg.eventId) !== String(eventId);
 
@@ -324,6 +351,7 @@ router.get('/verify', async (req, res) => {
     const reg = code && await Registration.findOne({ passCode: code });
     if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid. It may have been cancelled, or it is not a KDU Events pass.' });
     const d = await passDetails(reg);
+    if (deptOf(req) && !sameDept(reg.dept, deptOf(req))) return res.json({ result: 'other-dept', ...d });
     if (wrongEvent(reg, req.query.eventId)) return res.json({ result: 'wrong-event', ...d });
     if (UNPAID.includes(d.paymentStatus)) return res.json({ result: 'unpaid', ...d });
     res.json({ result: d.checkedInAt ? 'already' : 'valid', ...d });
@@ -338,6 +366,7 @@ router.post('/verify', async (req, res) => {
     const code = readPassCode(req.body.pass);
     const reg = code && await Registration.findOne({ passCode: code });
     if (!reg) return res.status(404).json({ result: 'invalid', message: 'This pass is not valid. It may have been cancelled, or it is not a KDU Events pass.' });
+    if (deptOf(req) && !sameDept(reg.dept, deptOf(req))) return res.status(409).json({ result: 'other-dept', ...(await passDetails(reg)) });
     if (wrongEvent(reg, req.body.eventId)) return res.status(409).json({ result: 'wrong-event', ...(await passDetails(reg)) });
     if (UNPAID.includes(reg.paymentStatus)) return res.status(409).json({ result: 'unpaid', ...(await passDetails(reg)) });
     if (reg.checkedInAt) return res.status(409).json({ result: 'already', ...(await passDetails(reg)) });
@@ -357,6 +386,7 @@ router.post('/registrations/:id/checkin', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Registration not found.' });
     const reg = await Registration.findById(req.params.id);
     if (!reg) return res.status(404).json({ message: 'Registration not found.' });
+    if (deptOf(req) && !sameDept(reg.dept, deptOf(req))) return res.status(403).json({ message: 'This student is not in your department.' });
     const undo = req.body.undo === true;
     if (!undo && UNPAID.includes(reg.paymentStatus)) return res.status(409).json({ message: 'This student has not paid yet. Approve the payment first.' });
     reg.checkedInAt = undo ? null : (reg.checkedInAt || new Date());
@@ -373,7 +403,7 @@ router.post('/registrations/:id/checkin', async (req, res) => {
 // BANNER UPLOAD   Body: { image: "data:image/jpeg;base64,..." }
 // (the uploaded file is then served by routes/images.js)
 // =============================================================================
-router.post('/images', imageJson, async (req, res) => {
+router.post('/images', mainAdminOnly, imageJson, async (req, res) => {
   try {
     const match = /^data:([a-z/+.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.image || ''));
     if (!match) return res.status(400).json({ message: 'Please choose an image file.' });
@@ -394,7 +424,7 @@ router.post('/images', imageJson, async (req, res) => {
 // =============================================================================
 // UPDATES FOR STUDENTS (announcements)
 // =============================================================================
-router.post('/announcements', async (req, res) => {
+router.post('/announcements', mainAdminOnly, async (req, res) => {
   try {
     const title = cleanText(req.body.title, 150);
     const message = cleanText(req.body.message, 2000);
@@ -407,7 +437,7 @@ router.post('/announcements', async (req, res) => {
   }
 });
 
-router.delete('/announcements/:id', async (req, res) => {
+router.delete('/announcements/:id', mainAdminOnly, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Update not found.' });
     const a = await Announcement.findByIdAndDelete(req.params.id);

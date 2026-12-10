@@ -15,12 +15,15 @@
 async function loadAdminData() {
   if (!isAdmin()) return;
   try {
+    // Department heads: no activity log, updates or payments (main admin only)
+    const none = Promise.resolve({ ok: false, data: {} });
+    const main = isMainAdmin();
     const [summary, students, activity, updates, pending] = await Promise.all([
       apiFetch('/admin/summary'),
       apiFetch('/admin/students'),
-      apiFetch('/admin/activity?limit=200'),
-      apiFetch('/announcements'),
-      apiFetch('/admin/payments/pending'),
+      main ? apiFetch('/admin/activity?limit=200') : none,
+      main ? apiFetch('/announcements') : none,
+      main ? apiFetch('/admin/payments/pending') : none,
       fetchEvents()
     ]);
     // { eventId: receipts waiting for approval } (badge on the event cards)
@@ -42,6 +45,13 @@ async function loadAdminData() {
 // =============================================================================
 function renderAdminAll() {
   if (!isAdmin()) return;
+  if (isDeptHead()) {
+    // Department heads: the events tab is for attendance, not for editing events
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set("navEventsLabel", "Events & attendance");
+    set("eventsTabTitle", "Events & attendance");
+    set("eventsTabIntro", `See which ${activeUser.dept} students registered for each event, check them in, and download your department's attendance list.`);
+  }
   renderAdminOverview();
   renderAdminEvents();
   renderAdminStudents();
@@ -88,8 +98,17 @@ function renderAdminOverview() {
     set("adminStatStudents", s.students);
     set("adminStatEvents", s.events);
     set("adminStatRegistrations", s.registrations);
-    set("adminStatUpdates", s.announcements);
-    set("adminOverviewSubText", `${s.students} student${s.students === 1 ? '' : 's'} • ${s.events} event${s.events === 1 ? '' : 's'} • ${s.registrations} registration${s.registrations === 1 ? '' : 's'} across campus.`);
+    if (isDeptHead()) {
+      // Department head: numbers for their own department
+      set("adminDeptTag", activeUser.dept);
+      set("adminWelcomeHeading", `Welcome, ${activeUser.dept.replace(/\s*\(.*\)\s*$/, '')} department.`);
+      set("adminStatUpdates", s.checkedIn || 0);
+      set("adminStatUpdatesLabel", "Checked in");
+      set("adminOverviewSubText", `${s.students} student${s.students === 1 ? '' : 's'} • ${s.registrations} registration${s.registrations === 1 ? '' : 's'} • ${s.checkedIn || 0} checked in, in your department.`);
+    } else {
+      set("adminStatUpdates", s.announcements);
+      set("adminOverviewSubText", `${s.students} student${s.students === 1 ? '' : 's'} • ${s.events} event${s.events === 1 ? '' : 's'} • ${s.registrations} registration${s.registrations === 1 ? '' : 's'} across campus.`);
+    }
   }
 
   const recent = document.getElementById("adminRecentActivity");
@@ -120,10 +139,11 @@ function renderAdminEvents() {
   if (spot) {
     if (featured) {
       const fid = escapeHtml(eventId(featured));
-      spot.innerHTML = featuredSpotlightHtml(featured, `
+      spot.innerHTML = featuredSpotlightHtml(featured, isMainAdmin() ? `
         <button type="button" class="btn-gray flex-center" data-action="edit-event" data-id="${fid}"><i data-lucide="pencil"></i> Edit</button>
         <button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendees${reviewCount(featured) ? ` · ${reviewCount(featured)} to check` : ''}</button>
-        <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${fid}"><i data-lucide="trash-2"></i> Delete</button>`);
+        <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${fid}"><i data-lucide="trash-2"></i> Delete</button>`
+        : `<button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendance (your department)</button>`);
     } else {
       spot.innerHTML = emptyState('No featured event. Edit an upcoming event and tick "Feature this event on the homepage" to make it the main event.');
     }
@@ -136,7 +156,7 @@ function renderAdminEvents() {
   if (!container) return;
   if (!list.length) {
     container.className = '';
-    container.innerHTML = emptyState("No other events yet. Use the form above to publish one.");
+    container.innerHTML = emptyState(isMainAdmin() ? "No other events yet. Use the form above to publish one." : "No other events yet.");
     return;
   }
   container.className = 'events-grid';
@@ -157,9 +177,11 @@ function renderAdminEvents() {
         <div class="capacity-top"><span>Registered</span><span>${taken}/${total}</span></div>
         <div class="progress"><div class="progress-bar ${pct >= 90 ? 'full' : ''}" style="width:${pct}%"></div></div>
         <div class="admin-card-actions">
+          ${isMainAdmin() ? `
           <button type="button" class="btn-gray flex-center" data-action="edit-event" data-id="${id}"><i data-lucide="pencil"></i> Edit</button>
           <button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${id}"><i data-lucide="users"></i> Attendees</button>
-          <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${id}"><i data-lucide="trash-2"></i> Delete</button>
+          <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${id}"><i data-lucide="trash-2"></i> Delete</button>`
+          : `<button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${id}"><i data-lucide="users"></i> Attendance (your department)</button>`}
         </div>
       </div>`;
   }).join('');
@@ -169,11 +191,24 @@ function renderAdminStudents() {
   const body = document.getElementById("adminStudentsBody");
   if (!body) return;
   const q = (document.getElementById("adminStudentSearch")?.value || '').toLowerCase().trim();
+  // Main admin: department filter (department heads already get only their own department)
+  const sel = document.getElementById("adminStudentDept");
+  const chosen = sel ? (sel.value || 'all') : 'all';
+  if (sel) {
+    const depts = [...new Set(adminData.students.map(st => (st.dept || '').trim() || 'No department'))].sort();
+    sel.innerHTML = `<option value="all">All departments (${adminData.students.length})</option>` +
+      depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)} (${adminData.students.filter(st => ((st.dept || '').trim() || 'No department') === d).length})</option>`).join('');
+    sel.value = depts.includes(chosen) ? chosen : 'all';
+  }
+  const dept = sel ? sel.value : 'all';
   const rows = adminData.students.filter(st =>
-    !q || [st.name, st.email, st.studentId, st.dept].some(v => (v || '').toLowerCase().includes(q)));
+    (dept === 'all' || ((st.dept || '').trim() || 'No department') === dept) &&
+    (!q || [st.name, st.email, st.studentId, st.dept].some(v => (v || '').toLowerCase().includes(q))));
+  const intro = document.getElementById("adminStudentsIntro");
+  if (intro && isDeptHead()) intro.textContent = `Students of ${activeUser.dept} who have a KDU Events account.`;
 
   const label = document.getElementById("adminStudentsCount");
-  if (label) label.textContent = `${rows.length} student${rows.length === 1 ? '' : 's'}${q ? ' found' : ' in total'}`;
+  if (label) label.textContent = `${rows.length} student${rows.length === 1 ? '' : 's'}${q || dept !== 'all' ? ' found' : ' in total'}`;
 
   if (!rows.length) {
     body.innerHTML = `<tr><td colspan="6">${emptyState(q ? "No students match your search." : "No students have signed up yet.")}</td></tr>`;
@@ -540,7 +575,7 @@ async function openAttendeesModal(id) {
   if (!evt) return;
   attendeesCache = { event: evt, list: [] };
   document.getElementById("attendeesTitle").textContent = evt.title;
-  document.getElementById("attendeesSub").textContent = `${evt.date} • ${evt.venue}`;
+  document.getElementById("attendeesSub").textContent = `${evt.date} • ${evt.venue}` + (isDeptHead() ? ` • ${activeUser.dept} students only` : '');
   document.getElementById("attendeesCount").textContent = '';
   document.getElementById("attendeesCsvBtn").disabled = true;
   const list = document.getElementById("attendeesList");
@@ -588,7 +623,9 @@ function renderAttendees() {
   const total = Number(evt.seats) || 0;
   const came = data.filter(st => st.checkedInAt).length;
   const toCheck = data.filter(st => st.paymentStatus === 'submitted').length;
-  document.getElementById("attendeesCount").textContent = `${data.length} of ${total} seats taken • ${came} checked in`
+  document.getElementById("attendeesCount").textContent = (isDeptHead()
+    ? `${data.length} registered from your department • ${came} checked in`
+    : `${data.length} of ${total} seats taken • ${came} checked in`)
     + (isPaid(evt) ? ` • ${data.filter(st => st.paymentStatus === 'paid').length} paid${toCheck ? ` • ${toCheck} receipt${toCheck === 1 ? '' : 's'} to check` : ''}` : '');
 
   // Attendance per department (click a row to show only that department)
@@ -647,6 +684,13 @@ function attendeeButtons(st) {
   if (!st.regId) return '';
   const reg = escapeHtml(st.regId);
   const b = [];
+  // Department heads: check-in only (payments are main admin only)
+  if (isDeptHead()) {
+    if (!UNPAID_STATUSES.includes(st.paymentStatus)) b.push(st.checkedInAt
+      ? `<button type="button" class="link-btn" data-att="undo" data-reg="${reg}">Undo check-in</button>`
+      : `<button type="button" class="btn-gray att-btn" data-att="checkin" data-reg="${reg}">Check in</button>`);
+    return b.length ? `<div class="attendee-actions">${b.join('')}</div>` : '';
+  }
   if (['submitted', 'rejected'].includes(st.paymentStatus)) b.push(`<button type="button" class="btn-gray att-btn" data-att="receipt" data-reg="${reg}">View receipt</button>`);
   if (UNPAID_STATUSES.includes(st.paymentStatus)) b.push(`<button type="button" class="btn-primary att-btn" data-att="approve" data-reg="${reg}">Approve payment</button>`);
   if (st.paymentStatus === 'submitted') b.push(`<button type="button" class="btn-danger att-btn" data-att="reject" data-reg="${reg}">Reject</button>`);

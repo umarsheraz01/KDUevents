@@ -17,7 +17,7 @@ const { sendMail } = require('../lib/mailer');
 const resetEmail = require('../lib/emails/reset-email');
 const { dbOnline } = require('../lib/db');
 const { hashPassword, verifyPassword, safeEqual, signToken, isLockedOut, recordFail, clearFails } = require('../lib/security');
-const { requireAuth, adminUser, publicUser, revokeToken } = require('../lib/auth');
+const { requireAuth, adminUser, deptHeadUser, findDeptHead, publicUser, revokeToken } = require('../lib/auth');
 const { EMAIL_RE, cleanText, logActivity } = require('../lib/helpers');
 const User = require('../models/user');
 
@@ -36,7 +36,7 @@ router.post('/register', async (req, res) => {
     if (!studentId) return res.status(400).json({ message: 'Please enter your student ID.' });
     if (!/^[A-Za-z0-9-]{4,20}$/.test(studentId)) return res.status(400).json({ message: 'Please enter a valid student ID (letters and numbers only).' });
     if (password.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters.' });
-    if (email === ADMIN_EMAIL) return res.status(400).json({ message: 'This email cannot be used for a student account.' });
+    if (email === ADMIN_EMAIL || findDeptHead(email)) return res.status(400).json({ message: 'This email cannot be used for a student account.' });
     if (!dbOnline()) return res.status(503).json({ message: 'Registration is temporarily unavailable. Please try again shortly.' });
 
     if (await User.exists({ email })) {
@@ -76,8 +76,15 @@ router.post('/login', async (req, res) => {
     const role = req.body.role === 'admin' ? 'admin' : 'student';
     if (!email || !password) return res.status(400).json({ message: 'Email and password are required.' });
 
-    // ADMIN PORTAL: only the single admin account from .env may enter
+    // ADMIN PORTAL: the main admin, or a department head (both accounts come from .env)
     if (role === 'admin') {
+      const head = email !== ADMIN_EMAIL ? findDeptHead(email) : null;
+      if (head && safeEqual(password, head.password)) {
+        clearFails(ip);
+        const user = deptHeadUser(head);
+        logActivity('admin_login', user, `${user.name} signed in`);
+        return res.json({ message: 'Login successful', user, token: signToken({ email: head.email, role: 'dept', dept: head.dept }), state: null });
+      }
       const ok = Boolean(ADMIN_EMAIL && ADMIN_PASSWORD) && email === ADMIN_EMAIL && safeEqual(password, ADMIN_PASSWORD);
       if (!ok) {
         recordFail(ip);
@@ -89,8 +96,8 @@ router.post('/login', async (req, res) => {
     }
 
     // STUDENT PORTAL
-    if (email === ADMIN_EMAIL) {
-      return res.status(403).json({ message: 'This is the admin account. Please use the Admin Portal tab.' });
+    if (email === ADMIN_EMAIL || findDeptHead(email)) {
+      return res.status(403).json({ message: 'This is an admin portal account. Please use the Admin Portal tab.' });
     }
     if (!dbOnline()) return res.status(503).json({ message: 'Sign-in is temporarily unavailable. Please try again shortly.' });
 
@@ -120,7 +127,7 @@ router.post('/login', async (req, res) => {
 // ---- Restore a session after a page refresh -----------------------------------
 router.get('/me', requireAuth, (req, res) => {
   const u = req.user;
-  if (u.role === 'admin') return res.json({ user: u, state: null });
+  if (u.role === 'admin' || u.role === 'dept') return res.json({ user: u, state: null });
   res.json({ user: publicUser(u), state: { registered: u.registered || [], saved: u.saved || [] } });
 });
 
@@ -172,7 +179,7 @@ router.post('/forgot-password', async (req, res) => {
   try {
     const email = cleanText(req.body.email, 200).toLowerCase();
     if (!EMAIL_RE.test(email)) return res.status(400).json({ message: 'Please enter a valid email address.' });
-    if (email === ADMIN_EMAIL) return res.status(400).json({ message: 'The admin password is set on the server and cannot be reset here.' });
+    if (email === ADMIN_EMAIL || findDeptHead(email)) return res.status(400).json({ message: 'Admin portal passwords are set on the server and cannot be reset here.' });
     if (tooManyResetRequests(req.ip)) return res.status(429).json({ message: 'Too many reset requests. Please wait 15 minutes and try again.' });
     if (!dbOnline()) return res.status(503).json({ message: 'Password reset is temporarily unavailable. Please try again shortly.' });
 

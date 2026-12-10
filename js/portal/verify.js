@@ -125,6 +125,7 @@ function showVerdict(d) {
   else if (d.result === 'unpaid') show('bad', 'Not paid yet', d.paymentStatus === 'submitted'
     ? 'The receipt has not been approved yet (Manage events → Attendees → Approve payment).'
     : 'This student has not paid for the event yet.', d);
+  else if (d.result === 'other-dept') show('bad', 'Other department', `This student is in ${d.student && d.student.dept ? d.student.dept : 'another department'}. Their department head or the main admin can check them in.`, d);
   else if (d.result === 'wrong-event') show('bad', 'Wrong event', `This pass is for "${d.event ? d.event.title : 'another event'}".`, d);
   else show('bad', 'Not valid', d.message || 'This is not a valid KDU Events pass.');
 }
