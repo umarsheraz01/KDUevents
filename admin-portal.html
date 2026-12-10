@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal - Admin</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=15">
+  <link rel="stylesheet" href="css/portal.css?v=16">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="admin">
@@ -125,13 +125,15 @@
             <p id="eventsTabIntro">Publish new events for students, edit their details, and remove ones that are no longer running.</p>
           </div>
 
-          <!-- Creating / editing events: main admin only (hidden for department heads) -->
-          <div class="panel-card main-admin-only" id="adminEventPanel">
+          <!-- Creating / editing events. Department heads can submit events too:
+               they wait for the main admin's approval before students see them. -->
+          <div class="panel-card" id="adminEventPanel">
             <div class="section-head">
               <h3 id="adminEventFormTitle">Create a new event</h3>
             </div>
             <form id="adminEventForm" class="admin-form" onsubmit="handleSaveEvent(event)">
               <p class="form-legend span-2">Fields marked <span class="required-mark">*</span> are required.</p>
+              <p class="dept-only approval-note span-2">Your event is sent to the main admin for approval. Students will see it once it is approved; you will get an email either way.</p>
               <div class="form-group span-2">
                 <label for="evTitle">Event title <span class="required-mark" aria-hidden="true">*</span></label>
                 <input type="text" id="evTitle" maxlength="150" required placeholder="e.g. Spring Coding Bootcamp">
@@ -206,7 +208,7 @@
                 <textarea id="evPaymentInfo" rows="2" maxlength="500" placeholder="e.g. KB Kookmin Bank 123-45-678901, account holder: KDU Student Council"></textarea>
               </div>
               <!-- Featured: shown in the big "Featured Event" banner on the homepage (only one at a time) -->
-              <label class="featured-toggle span-2" for="evFeatured">
+              <label class="featured-toggle span-2 main-admin-only" for="evFeatured">
                 <input type="checkbox" id="evFeatured">
                 <span><strong>Feature this event on the homepage</strong>
                   <span class="optional">Shows it in the big "Featured Event" banner. Only one event is featured at a time, so this replaces the current one.</span></span>
@@ -217,6 +219,22 @@
                 <button type="submit" id="adminEventSubmit" class="btn-primary flex-center"><i data-lucide="plus"></i> <span>Publish event</span></button>
               </div>
             </form>
+          </div>
+
+          <!-- Main admin: events submitted by department heads, waiting for approval -->
+          <div class="main-admin-only" id="adminReviewWrap">
+            <div class="section-head section-gap">
+              <h3>Waiting for approval <span class="muted-count" id="adminReviewCount"></span></h3>
+            </div>
+            <div id="adminReviewList"></div>
+          </div>
+
+          <!-- Department head: the events they submitted, with the admin's decision -->
+          <div class="dept-only" id="deptSubmissionsWrap">
+            <div class="section-head section-gap">
+              <h3>Your submissions <span class="muted-count" id="deptSubmissionsCount"></span></h3>
+            </div>
+            <div id="deptSubmissionsList"></div>
           </div>
 
           <!-- The featured (main) event, shown on its own (js/portal/admin.js) -->
@@ -316,6 +334,25 @@
   </div>
 
   <!-- ADMIN: PARTICIPANT LIST -->
+  <!-- Reject an event: the reason is shown to the department head (and emailed) -->
+  <div id="rejectModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <button type="button" onclick="closeRejectModal()" class="close-btn" aria-label="Close"><i data-lucide="x"></i></button>
+      <span class="eyebrow-red">Not approved</span>
+      <h3 id="rejectTitle">Event</h3>
+      <p class="attendees-sub" id="rejectSub"></p>
+      <form onsubmit="submitReject(event)">
+        <label for="rejectReason" class="reject-label">Why is this event not approved? <span class="optional">(the department head will see this)</span></label>
+        <textarea id="rejectReason" rows="5" maxlength="1500" required placeholder="e.g. Another event is already booked at Innovation Hall on the same date. Please choose another date or venue."></textarea>
+        <p id="rejectError" class="auth-error hidden" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-gray" onclick="closeRejectModal()">Cancel</button>
+          <button type="submit" id="rejectSubmit" class="btn-danger flex-center"><i data-lucide="x-circle"></i> Reject event</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="attendeesModal" class="modal-overlay hidden">
     <div class="modal-card modal-wide">
       <button type="button" onclick="closeAttendeesModal()" class="close-btn" aria-label="Close"><i data-lucide="x"></i></button>
@@ -341,9 +378,9 @@
 
   <!-- JavaScript: server address, then the portal files (order matters) -->
   <script src="js/config.js?v=2"></script>
-  <script src="js/portal/core.js?v=8"></script>        <!-- settings, shared state, helpers -->
+  <script src="js/portal/core.js?v=9"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=6"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=7"></script>  <!-- sidebar, tabs, card buttons -->
-  <script src="js/portal/admin.js?v=18"></script>       <!-- admin portal + participant list -->
+  <script src="js/portal/admin.js?v=19"></script>       <!-- admin portal + participant list -->
 </body>
 </html>

@@ -5,6 +5,7 @@
 //   2. Drawing each admin tab
 //   3. Creating and deleting events
 //   4. Event banner upload (resize, preview, drag & drop)
+//   3b. APPROVING events submitted by department heads (approve / reject with a reason)
 //   5. PARTICIPANT LIST + CSV download, by department, with check-in
 //   6. Sending updates to students
 // =============================================================================
@@ -50,7 +51,11 @@ function renderAdminAll() {
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     set("navEventsLabel", "Events & attendance");
     set("eventsTabTitle", "Events & attendance");
-    set("eventsTabIntro", `See which ${activeUser.dept} students registered for each event, check them in, and download your department's attendance list.`);
+    set("eventsTabIntro", `Submit events for your department (the main admin approves them), see which ${activeUser.dept} students registered, check them in, and download your attendance list.`);
+    if (!editingEvent) {
+      set("adminEventFormTitle", "Submit an event for approval");
+      setEventSubmitLabel();
+    }
   }
   renderAdminOverview();
   renderAdminEvents();
@@ -64,7 +69,7 @@ const ACTIVITY_ICONS = {
   signup: 'user-plus', login: 'log-in', admin_login: 'shield-check', register: 'ticket',
   password_reset_requested: 'mail', password_reset: 'key-round',
   cancel: 'x-circle', save: 'heart', event_created: 'calendar-plus', event_updated: 'image', event_deleted: 'trash-2',
-  update_posted: 'megaphone', update_deleted: 'trash-2', checkin: 'scan-line',
+  update_posted: 'megaphone', update_deleted: 'trash-2', checkin: 'scan-line', event_approved: 'calendar-check', event_rejected: 'calendar-x',
   payment_submitted: 'receipt', payment_approved: 'badge-check', payment_rejected: 'badge-x', payment_expired: 'hourglass'
 };
 
@@ -107,7 +112,8 @@ function renderAdminOverview() {
       set("adminOverviewSubText", `${s.students} student${s.students === 1 ? '' : 's'} • ${s.registrations} registration${s.registrations === 1 ? '' : 's'} • ${s.checkedIn || 0} checked in, in your department.`);
     } else {
       set("adminStatUpdates", s.announcements);
-      set("adminOverviewSubText", `${s.students} student${s.students === 1 ? '' : 's'} • ${s.events} event${s.events === 1 ? '' : 's'} • ${s.registrations} registration${s.registrations === 1 ? '' : 's'} across campus.`);
+      set("adminOverviewSubText", `${s.students} student${s.students === 1 ? '' : 's'} • ${s.events} event${s.events === 1 ? '' : 's'} • ${s.registrations} registration${s.registrations === 1 ? '' : 's'} across campus.`
+        + (s.pendingReview ? ` ${s.pendingReview} event${s.pendingReview === 1 ? '' : 's'} from department heads waiting for your approval (Manage events).` : ''));
     }
   }
 
@@ -119,7 +125,8 @@ function renderAdminOverview() {
 
   const cap = document.getElementById("adminCapacityList");
   if (cap) {
-    cap.innerHTML = eventsData.length ? newestAddedFirst(eventsData).map(evt => {
+    const live = eventsData.filter(isLiveEvent);
+    cap.innerHTML = live.length ? newestAddedFirst(live).map(evt => {
       const taken = Number(evt.registeredCount) || 0;
       const total = Number(evt.seats) || 0;
       const pct = total ? Math.min(100, Math.round((taken / total) * 100)) : 0;
@@ -132,7 +139,12 @@ function renderAdminOverview() {
   }
 }
 
+// Public = approved (events made before approvals existed have no status)
+const isLiveEvent = (e) => e.status !== 'pending' && e.status !== 'rejected';
+const STATUS_LABELS = { pending: 'Waiting for approval', rejected: 'Not approved', approved: 'Approved' };
+
 function renderAdminEvents() {
+  renderReviewLists();
   // The featured (main) event gets its own card above the list
   const featured = getFeaturedEvent();
   const spot = document.getElementById("adminFeaturedEvent");
@@ -145,11 +157,15 @@ function renderAdminEvents() {
         <button type="button" class="btn-danger flex-center" data-action="delete-event" data-id="${fid}"><i data-lucide="trash-2"></i> Delete</button>`
         : `<button type="button" class="btn-gray flex-center" data-action="attendees" data-id="${fid}"><i data-lucide="users"></i> Attendance (your department)</button>`);
     } else {
-      spot.innerHTML = emptyState('No featured event. Edit an upcoming event and tick "Feature this event on the homepage" to make it the main event.');
+      spot.innerHTML = emptyState(isMainAdmin()
+        ? 'No featured event. Edit an upcoming event and tick "Feature this event on the homepage" to make it the main event.'
+        : 'No featured event right now.');
     }
   }
 
-  const list = newestAddedFirst(eventsData.filter(e => e !== featured));
+  // Main admin: approved + not-approved events (pending ones are in "Waiting for approval").
+  // Department head: approved events only (their submissions have their own list).
+  const list = newestAddedFirst(eventsData.filter(e => e !== featured && e.status !== 'pending' && (isMainAdmin() || isLiveEvent(e))));
   const container = document.getElementById("adminEventsList");
   const count = document.getElementById("adminEventsCount");
   if (count) count.textContent = `(${list.length})`;
@@ -169,6 +185,7 @@ function renderAdminEvents() {
       <div class="stat-card admin-event-card">
         <div class="admin-event-img"><img src="${escapeHtml(imageUrl(evt.image))}" alt="${escapeHtml(evt.title)}" loading="lazy"></div>
         ${evt.featured ? '<span class="featured-badge">★ Featured on homepage</span>' : ''}
+        ${evt.status === 'rejected' ? `<span class="status-badge rejected">Not approved</span>` : ''}
         ${reviewCount(evt) ? `<span class="review-badge">${reviewCount(evt)} payment${reviewCount(evt) === 1 ? '' : 's'} to check</span>` : ''}
         <span class="eyebrow-red">${escapeHtml(evt.category)}</span>
         <h3>${escapeHtml(evt.title)}</h3>
@@ -322,7 +339,7 @@ function cancelEditEvent() {
   togglePaymentInfo();
   clearBanner();
   document.getElementById("adminEventError").classList.add("hidden");
-  document.getElementById("adminEventFormTitle").textContent = "Create a new event";
+  document.getElementById("adminEventFormTitle").textContent = isDeptHead() ? "Submit an event for approval" : "Create a new event";
   setEventSubmitLabel();
   document.getElementById("adminEventCancel").classList.add("hidden");
   document.getElementById("adminEventPanel").classList.remove("admin-event-panel-editing");
@@ -330,7 +347,8 @@ function cancelEditEvent() {
 
 function setEventSubmitLabel(text) {
   const label = document.getElementById("adminEventSubmit").querySelector("span");
-  if (label) label.textContent = text || (editingEvent ? "Save changes" : "Publish event");
+  const dept = isDeptHead();
+  if (label) label.textContent = text || (editingEvent ? (dept ? "Save and resubmit for approval" : "Save changes") : (dept ? "Submit for approval" : "Publish event"));
 }
 
 // While editing, the banner area shows the event's current poster
@@ -417,7 +435,9 @@ async function handleSaveEvent(e) {
       return;
     }
     cancelEditEvent(); // back to an empty "Create a new event" form
-    showToast(editing ? `Changes to "${data.title}" are saved.` : `"${data.title}" is now live for students.`);
+    showToast(isDeptHead()
+      ? `"${data.title}" was sent to the main admin for approval.`
+      : (editing ? `Changes to "${data.title}" are saved.` : `"${data.title}" is now live for students.`));
     await loadAdminData();
   } catch (err) {
     errEl.textContent = "Couldn't reach the server. Please try again.";
@@ -561,6 +581,121 @@ async function handleDeleteEvent(id) {
     await loadAdminData();
   } catch (e) {
     showToast("Couldn't reach the server. Please try again.", true);
+  }
+}
+
+// =============================================================================
+// 3b. APPROVING EVENTS FROM DEPARTMENT HEADS
+// Main admin: "Waiting for approval" list → Approve, or Reject with a written reason.
+// Department head: "Your submissions" list → status + the admin's reason; edit/delete
+// while not approved (editing sends it back for approval).
+// =============================================================================
+function reviewCardHtml(evt, buttons, extra) {
+  const by = evt.createdBy || {};
+  return `
+    <div class="review-card status-${escapeHtml(evt.status || 'approved')}">
+      <div class="review-img"><img src="${escapeHtml(imageUrl(evt.image))}" alt="${escapeHtml(evt.title)}" loading="lazy"></div>
+      <div class="review-body">
+        <div class="review-top">
+          <span class="status-badge ${escapeHtml(evt.status || 'approved')}">${escapeHtml(STATUS_LABELS[evt.status] || 'Approved')}</span>
+          ${by.dept ? `<span class="review-by">From ${escapeHtml(by.dept)}</span>` : ''}
+        </div>
+        <h4>${escapeHtml(evt.title)}</h4>
+        <p class="review-meta">${escapeHtml(evt.date)} • ${escapeHtml(evt.venue)} • ${Number(evt.seats) || 0} seats${isPaid(evt) ? ' • ' + escapeHtml(formatPrice(evt)) : ''}</p>
+        <p class="review-desc">${escapeHtml(evt.description || '')}</p>
+        ${extra || ''}
+        <div class="review-actions">${buttons}</div>
+      </div>
+    </div>`;
+}
+
+function renderReviewLists() {
+  // Main admin: events waiting for approval
+  const reviewBox = document.getElementById("adminReviewList");
+  if (reviewBox && isMainAdmin()) {
+    const pending = eventsData.filter(e => e.status === 'pending');
+    document.getElementById("adminReviewCount").textContent = `(${pending.length})`;
+    reviewBox.innerHTML = pending.length ? pending.map(evt => {
+      const id = escapeHtml(eventId(evt));
+      return reviewCardHtml(evt, `
+        <button type="button" class="btn-primary flex-center review-btn" data-action="approve-event" data-id="${id}"><i data-lucide="check"></i> Approve</button>
+        <button type="button" class="btn-danger flex-center review-btn" data-action="reject-event" data-id="${id}"><i data-lucide="x"></i> Reject</button>
+        <button type="button" class="btn-gray flex-center review-btn" data-action="edit-event" data-id="${id}"><i data-lucide="pencil"></i> Edit</button>`,
+        evt.createdBy && evt.createdBy.name ? `<p class="review-meta">Submitted by ${escapeHtml(evt.createdBy.name)} (${escapeHtml(evt.createdBy.email || '')})</p>` : '');
+    }).join('') : emptyState("Nothing to approve. Events that department heads submit appear here.");
+    const nav = document.getElementById("navEventsLabel");
+    if (nav) nav.textContent = pending.length ? `Manage events (${pending.length})` : 'Manage events';
+  }
+
+  // Department head: their own submissions
+  const mine = document.getElementById("deptSubmissionsList");
+  if (mine && isDeptHead()) {
+    const list = newestAddedFirst(eventsData.filter(e => e.createdBy && e.createdBy.email === activeUser.email));
+    document.getElementById("deptSubmissionsCount").textContent = `(${list.length})`;
+    mine.innerHTML = list.length ? list.map(evt => {
+      const id = escapeHtml(eventId(evt));
+      const canChange = evt.status !== 'approved';
+      const reason = evt.status === 'rejected' && evt.rejectionReason
+        ? `<div class="reject-reason"><strong>Reason from the main admin:</strong><p>${escapeHtml(evt.rejectionReason)}</p></div>` : '';
+      const note = evt.status === 'pending' ? '<p class="review-meta">The main admin will review it soon. Students can\'t see it yet.</p>'
+        : evt.status === 'approved' ? '<p class="review-meta">Approved: students can see it and register.</p>' : '';
+      return reviewCardHtml(evt, canChange ? `
+        <button type="button" class="btn-gray flex-center review-btn" data-action="edit-event" data-id="${id}"><i data-lucide="pencil"></i> ${evt.status === 'rejected' ? 'Edit and resubmit' : 'Edit'}</button>
+        <button type="button" class="btn-danger flex-center review-btn" data-action="delete-event" data-id="${id}"><i data-lucide="trash-2"></i> Delete</button>`
+        : `<button type="button" class="btn-gray flex-center review-btn" data-action="attendees" data-id="${id}"><i data-lucide="users"></i> Attendance</button>`, reason + note);
+    }).join('') : emptyState("You haven't submitted any events yet. Use the form above to submit one for approval.");
+  }
+}
+
+async function approveEvent(id) {
+  const evt = findEvent(id);
+  if (!evt || !isMainAdmin()) return;
+  if (!confirm(`Approve "${evt.title}"? Students will be able to see it and register.`)) return;
+  try {
+    const { ok, data } = await apiFetch(`/admin/events/${encodeURIComponent(id)}/review`, { method: 'POST', body: JSON.stringify({ action: 'approve' }) });
+    if (!ok) return showToast(data.message || "Couldn't approve the event.", true);
+    showToast(`"${data.title}" is approved and now live for students.`);
+    await loadAdminData();
+  } catch (e) {
+    showToast("Couldn't reach the server. Please try again.", true);
+  }
+}
+
+let rejectingId = null;
+function openRejectModal(id) {
+  const evt = findEvent(id);
+  if (!evt || !isMainAdmin()) return;
+  rejectingId = id;
+  document.getElementById("rejectTitle").textContent = evt.title;
+  document.getElementById("rejectSub").textContent = `${evt.date} • ${evt.venue}${evt.createdBy && evt.createdBy.dept ? ' • from ' + evt.createdBy.dept : ''}`;
+  document.getElementById("rejectReason").value = '';
+  document.getElementById("rejectError").classList.add("hidden");
+  document.getElementById("rejectModal").classList.remove("hidden");
+  refreshIcons();
+  document.getElementById("rejectReason").focus();
+}
+function closeRejectModal() {
+  document.getElementById("rejectModal").classList.add("hidden");
+  rejectingId = null;
+}
+async function submitReject(e) {
+  e.preventDefault();
+  const reason = document.getElementById("rejectReason").value.trim();
+  const err = document.getElementById("rejectError");
+  if (reason.length < 3) { err.textContent = "Please write why the event is not approved."; err.classList.remove("hidden"); return; }
+  const btn = document.getElementById("rejectSubmit");
+  btn.disabled = true;
+  try {
+    const { ok, data } = await apiFetch(`/admin/events/${encodeURIComponent(rejectingId)}/review`, { method: 'POST', body: JSON.stringify({ action: 'reject', reason }) });
+    if (!ok) { err.textContent = data.message || "Couldn't save the decision."; err.classList.remove("hidden"); return; }
+    closeRejectModal();
+    showToast(`"${data.title}" was not approved. The department head can see your reason.`);
+    await loadAdminData();
+  } catch (e2) {
+    err.textContent = "Couldn't reach the server. Please try again.";
+    err.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
   }
 }
 

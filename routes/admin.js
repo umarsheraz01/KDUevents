@@ -10,9 +10,11 @@
 // GET    /api/admin/summary                 dashboard numbers + recent activity
 // GET    /api/admin/students                list of student accounts
 // GET    /api/admin/activity                activity log                         [main admin]
-// POST   /api/admin/events                  create an event                      [main admin]
-// DELETE /api/admin/events/:id              delete an event (+ its registrations and banner) [main admin]
-// PUT    /api/admin/events/:id              edit an event (date, details, poster…) [main admin]
+// GET    /api/admin/events                  events for the portal: main admin all; dept head approved + own
+// POST   /api/admin/events                  create an event (department head → waits for approval)
+// DELETE /api/admin/events/:id              delete an event (dept head: only their own, not yet approved)
+// PUT    /api/admin/events/:id              edit an event (dept head: only their own, not yet approved → resubmitted)
+// POST   /api/admin/events/:id/review       approve or reject a department head's event [main admin]
 // GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event (department, payment, check-in)
 // GET    /api/admin/payments/pending        how many receipts wait for approval, per event [main admin]
 // GET    /api/admin/registrations/:id/receipt   the student's payment receipt (image) [main admin]
@@ -20,7 +22,7 @@
 // GET    /api/admin/verify?pass=CODE        DOOR CHECK: is this QR pass valid?
 // POST   /api/admin/verify                  DOOR CHECK: let the student in (check in)
 // POST   /api/admin/registrations/:id/checkin   check a student in by hand (or undo)
-// POST   /api/admin/images                  upload an event banner               [main admin]
+// POST   /api/admin/images                  upload an event banner
 // POST   /api/admin/announcements           send an update to all students       [main admin]
 // DELETE /api/admin/announcements/:id       remove an update                     [main admin]
 // =============================================================================
@@ -30,9 +32,10 @@ const router = express.Router();
 
 const { DEFAULT_IMAGE } = require('../lib/db');
 const { requireStaff } = require('../lib/auth');
-const { cleanText, logActivity, registrationCounts, readPassCode, UNPAID } = require('../lib/helpers');
+const { cleanText, logActivity, registrationCounts, readPassCode, UNPAID, eventsWithCounts, PUBLIC_EVENTS } = require('../lib/helpers');
 const { sendMail, mailerReady } = require('../lib/mailer');
 const paymentEmail = require('../lib/emails/payment-email');
+const reviewEmail = require('../lib/emails/review-email');
 const Receipt = require('../models/receipt');
 const Event = require('../models/event');
 const User = require('../models/user');
@@ -68,7 +71,7 @@ router.get('/summary', async (req, res) => {
       // Department head: numbers for their department only
       const [students, eventIds, announcements] = await Promise.all([
         User.countDocuments({ role: { $ne: 'admin' }, dept }),
-        Event.find().distinct('_id'),
+        Event.find(PUBLIC_EVENTS).distinct('_id'),   // live (approved) events only
         Announcement.countDocuments()
       ]);
       const registrations = await Registration.countDocuments({ dept, eventId: { $in: eventIds.map(String) } });
@@ -77,14 +80,15 @@ router.get('/summary', async (req, res) => {
     }
     const [students, eventIds, announcements, recent, counts] = await Promise.all([
       User.countDocuments({ role: { $ne: 'admin' } }),
-      Event.find().distinct('_id'),
+      Event.find(PUBLIC_EVENTS).distinct('_id'),   // live (approved) events only
       Announcement.countDocuments(),
       Activity.find().sort({ createdAt: -1 }).limit(8).lean(),
       registrationCounts()
     ]);
     // Only count registrations for events that still exist
     const registrations = eventIds.reduce((sum, id) => sum + (counts[String(id)] || 0), 0);
-    res.json({ students, events: eventIds.length, registrations, announcements, recent });
+    const pendingReview = await Event.countDocuments({ status: 'pending' });   // department heads' events to approve
+    res.json({ students, events: eventIds.length, registrations, announcements, recent, pendingReview });
   } catch (err) {
     console.error('Summary error:', err.message);
     res.status(500).json({ message: 'Could not load the dashboard.' });
@@ -169,13 +173,36 @@ async function deleteUploadedImage(src) {
   if (match) await Image.findByIdAndDelete(match[1]).catch(() => {});
 }
 
-router.post('/events', mainAdminOnly, async (req, res) => {
+// Who made an event (kept on the event)
+const creatorOf = (user) => ({ email: user.email, name: user.name, role: user.role, dept: user.role === 'dept' ? user.dept : '' });
+// A department head may change only their own event, and only while it is not approved
+const ownsUnapproved = (user, evt) => user.role === 'dept' && evt.createdBy && evt.createdBy.email === user.email && evt.status !== 'approved';
+
+// Events for the admin portal. Main admin: every event (also pending / rejected).
+// Department head: public events + the events they submitted (any status).
+router.get('/events', async (req, res) => {
+  try {
+    const filter = req.user.role === 'admin' ? {}
+      : { $or: [{ status: { $nin: ['pending', 'rejected'] } }, { 'createdBy.email': req.user.email }] };
+    res.json(await eventsWithCounts(filter));
+  } catch (err) {
+    console.error('Admin events error:', err.message);
+    res.status(500).json({ message: 'Could not load events.' });
+  }
+});
+
+router.post('/events', async (req, res) => {
   try {
     const { error, fields } = readEventFields(req.body, false);
     if (error) return res.status(400).json({ message: error });
-    const evt = await Event.create({ ...fields, endsAt: fields.endsAt || undefined });
+    const byDept = req.user.role === 'dept';
+    // Department head: the event waits for the main admin and can't be featured
+    if (byDept) fields.featured = false;
+    const evt = await Event.create({ ...fields, endsAt: fields.endsAt || undefined, status: byDept ? 'pending' : 'approved', createdBy: creatorOf(req.user) });
     await keepOnlyFeatured(evt);
-    logActivity('event_created', req.user, `Admin created the event "${fields.title}"`, evt._id);
+    logActivity('event_created', req.user, byDept
+      ? `${req.user.name} submitted the event "${fields.title}" for approval`
+      : `Admin created the event "${fields.title}"`, evt._id);
     res.status(201).json({ ...evt.toObject(), _id: String(evt._id), registeredCount: 0 });
   } catch (err) {
     console.error('Create event error:', err.message);
@@ -184,7 +211,7 @@ router.post('/events', mainAdminOnly, async (req, res) => {
 });
 
 // EDIT AN EVENT: same fields as creating one
-router.put('/events/:id', mainAdminOnly, async (req, res) => {
+router.put('/events/:id', async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found.' });
     const { error, fields } = readEventFields(req.body, true);
@@ -192,6 +219,16 @@ router.put('/events/:id', mainAdminOnly, async (req, res) => {
 
     const evt = await Event.findById(req.params.id);
     if (!evt) return res.status(404).json({ message: 'Event not found.' });
+    const byDept = req.user.role === 'dept';
+    if (byDept && !ownsUnapproved(req.user, evt)) return res.status(403).json({ message: 'You can only change your own events that are not approved yet.' });
+    if (byDept) {
+      // Edited by the department head → back to the main admin for approval
+      fields.featured = false;
+      evt.status = 'pending';
+      evt.rejectionReason = undefined;
+      evt.reviewedAt = undefined;
+    }
+    if (fields.featured && evt.status !== 'approved') return res.status(400).json({ message: 'Approve the event before featuring it.' });
     // Seats can't go below the number of students already registered
     const registered = await User.countDocuments({ registered: String(evt._id) });
     if (fields.seats < registered) return res.status(400).json({ message: `${registered} students are already registered, so seats can't be lower than ${registered}.` });
@@ -204,7 +241,7 @@ router.put('/events/:id', mainAdminOnly, async (req, res) => {
     await keepOnlyFeatured(evt);
     if (fields.image && fields.image !== oldImage) await deleteUploadedImage(oldImage);
 
-    logActivity('event_updated', req.user, `Admin edited the event "${evt.title}"`, evt._id);
+    logActivity('event_updated', req.user, byDept ? `${req.user.name} edited and resubmitted "${evt.title}"` : `Admin edited the event "${evt.title}"`, evt._id);
     res.json({ ...evt.toObject(), _id: String(evt._id), registeredCount: registered });
   } catch (err) {
     console.error('Edit event error:', err.message);
@@ -212,9 +249,12 @@ router.put('/events/:id', mainAdminOnly, async (req, res) => {
   }
 });
 
-router.delete('/events/:id', mainAdminOnly, async (req, res) => {
+router.delete('/events/:id', async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found.' });
+    const found = await Event.findById(req.params.id).lean();
+    if (!found) return res.status(404).json({ message: 'Event not found.' });
+    if (req.user.role === 'dept' && !ownsUnapproved(req.user, found)) return res.status(403).json({ message: 'You can only delete your own events that are not approved yet.' });
     const evt = await Event.findByIdAndDelete(req.params.id);
     if (!evt) return res.status(404).json({ message: 'Event not found.' });
     const id = String(evt._id);
@@ -224,11 +264,43 @@ router.delete('/events/:id', mainAdminOnly, async (req, res) => {
     await Receipt.deleteMany({ registration: { $in: regIds } });
     await Registration.deleteMany({ eventId: id });
     await deleteUploadedImage(evt.image);
-    logActivity('event_deleted', req.user, `Admin deleted the event "${evt.title}"`, id);
+    logActivity('event_deleted', req.user, `${req.user.role === 'dept' ? req.user.name : 'Admin'} deleted the event "${evt.title}"`, id);
     res.json({ message: 'Event deleted' });
   } catch (err) {
     console.error('Delete event error:', err.message);
     res.status(500).json({ message: 'Could not delete the event.' });
+  }
+});
+
+// APPROVE / REJECT a department head's event. Body: { action: "approve" | "reject", reason }
+// A rejection needs a reason (one line or several); the department head sees it and gets an email.
+router.post('/events/:id/review', mainAdminOnly, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found.' });
+    const evt = await Event.findById(req.params.id);
+    if (!evt) return res.status(404).json({ message: 'Event not found.' });
+    const action = req.body.action === 'reject' ? 'reject' : 'approve';
+    const reason = String(req.body.reason == null ? '' : req.body.reason).trim().slice(0, 1500);
+    if (action === 'reject' && reason.length < 3) return res.status(400).json({ message: 'Please write why the event is not approved.' });
+
+    evt.status = action === 'approve' ? 'approved' : 'rejected';
+    evt.rejectionReason = action === 'reject' ? reason : undefined;
+    evt.reviewedAt = new Date();
+    if (action === 'reject') evt.featured = false;
+    await evt.save();
+    logActivity(action === 'approve' ? 'event_approved' : 'event_rejected', req.user,
+      `Admin ${action === 'approve' ? 'approved' : 'rejected'} the event "${evt.title}"${evt.createdBy && evt.createdBy.name ? ` from ${evt.createdBy.name}` : ''}`, evt._id);
+
+    // Tell the department head by email (in the background)
+    const to = evt.createdBy && evt.createdBy.email;
+    if (mailerReady() && to && to !== req.user.email) {
+      sendMail({ to, ...reviewEmail(action, evt, reason) }).catch(err => console.error('Review email error:', err.message));
+    }
+    const counts = await registrationCounts();
+    res.json({ ...evt.toObject(), _id: String(evt._id), registeredCount: counts[String(evt._id)] || 0 });
+  } catch (err) {
+    console.error('Review event error:', err.message);
+    res.status(500).json({ message: 'Could not save the decision.' });
   }
 });
 
@@ -403,7 +475,7 @@ router.post('/registrations/:id/checkin', async (req, res) => {
 // BANNER UPLOAD   Body: { image: "data:image/jpeg;base64,..." }
 // (the uploaded file is then served by routes/images.js)
 // =============================================================================
-router.post('/images', mainAdminOnly, imageJson, async (req, res) => {
+router.post('/images', imageJson, async (req, res) => {
   try {
     const match = /^data:([a-z/+.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.image || ''));
     if (!match) return res.status(400).json({ message: 'Please choose an image file.' });

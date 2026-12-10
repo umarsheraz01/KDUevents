@@ -15,7 +15,7 @@ const router = express.Router();
 
 const { dbOnline, STARTER_EVENTS, PAST_EVENTS } = require('../lib/db');
 const { requireAuth, publicUser } = require('../lib/auth');
-const { cleanText, logActivity, registrationCounts, eventsWithCounts, newPassCode, newPaymentRef, PAY_WINDOW_HOURS, UNPAID } = require('../lib/helpers');
+const { cleanText, logActivity, registrationCounts, eventsWithCounts, newPassCode, newPaymentRef, PAY_WINDOW_HOURS, UNPAID, isPublicEvent } = require('../lib/helpers');
 const Event = require('../models/event');
 const Registration = require('../models/registration');
 const Receipt = require('../models/receipt');
@@ -62,7 +62,7 @@ router.post('/:id/register', requireAuth, async (req, res) => {
     const id = String(req.params.id);
     if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: 'Event not found.' });
     const evt = await Event.findById(id).lean();
-    if (!evt) return res.status(404).json({ message: 'Event not found.' });
+    if (!evt || !isPublicEvent(evt)) return res.status(404).json({ message: 'Event not found.' });
     if (evt.startsAt && new Date(evt.startsAt) < new Date()) return res.status(400).json({ message: 'This event has already taken place.' });
 
     // Read and check the form fields

@@ -127,7 +127,10 @@ const findEvent = (id) => eventsData.find(e => eventId(e) === String(id));
 // FETCH EVENTS FROM BACKEND API (falls back to DEFAULT_EVENTS)
 async function fetchEvents() {
   try {
-    const res = await fetch(`${API_BASE}/events`);
+    // Admin portal (signed in): /admin/events also has events waiting for approval.
+    // Everywhere else: only approved (public) events.
+    const portal = PAGE === 'admin' && typeof getToken === 'function' && getToken();
+    const res = await fetch(`${API_BASE}${portal ? '/admin/events' : '/events'}`, portal ? { headers: { Authorization: `Bearer ${getToken()}` } } : {});
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data)) eventsData = data;

@@ -23,7 +23,7 @@ const router = express.Router();
 
 const { TOSS_CLIENT_KEY, TOSS_SECRET_KEY, TOSS_API_BASE } = require('../lib/config');
 const { requireAuth } = require('../lib/auth');
-const { cleanText, logActivity, UNPAID } = require('../lib/helpers');
+const { cleanText, logActivity, UNPAID, isPublicEvent } = require('../lib/helpers');
 const { sendMail, mailerReady } = require('../lib/mailer');
 const paymentEmail = require('../lib/emails/payment-email');
 const Event = require('../models/event');
@@ -48,10 +48,10 @@ router.post('/card/start', requireAuth, async (req, res) => {
     const eventId = String(req.body.eventId || '');
     if (!mongoose.isValidObjectId(eventId)) return res.status(404).json({ message: 'Event not found.' });
     const [evt, reg] = await Promise.all([
-      Event.findById(eventId, 'title price startsAt').lean(),
+      Event.findById(eventId, 'title price startsAt status').lean(),
       Registration.findOne({ eventId, user: req.user._id })
     ]);
-    if (!evt) return res.status(404).json({ message: 'Event not found.' });
+    if (!evt || !isPublicEvent(evt)) return res.status(404).json({ message: 'Event not found.' });
     if (!reg) return res.status(404).json({ message: 'Please register for the event first.' });
     if (!UNPAID.includes(reg.paymentStatus)) return res.status(400).json({ message: 'This registration is already paid (or free).' });
     if (evt.startsAt && new Date(evt.startsAt) < new Date()) return res.status(400).json({ message: 'This event has already started.' });
