@@ -69,7 +69,7 @@ const ACTIVITY_ICONS = {
   signup: 'user-plus', login: 'log-in', admin_login: 'shield-check', register: 'ticket',
   password_reset_requested: 'mail', password_reset: 'key-round',
   cancel: 'x-circle', save: 'heart', event_created: 'calendar-plus', event_updated: 'image', event_deleted: 'trash-2',
-  update_posted: 'megaphone', update_deleted: 'trash-2', checkin: 'scan-line', event_approved: 'calendar-check', event_rejected: 'calendar-x',
+  update_posted: 'megaphone', update_deleted: 'trash-2', checkin: 'scan-line', event_approved: 'calendar-check', event_rejected: 'calendar-x', event_change_emailed: 'mail', event_cancel_emailed: 'mail',
   payment_submitted: 'receipt', payment_approved: 'badge-check', payment_rejected: 'badge-x', payment_expired: 'hourglass'
 };
 
@@ -437,7 +437,9 @@ async function handleSaveEvent(e) {
     cancelEditEvent(); // back to an empty "Create a new event" form
     showToast(isDeptHead()
       ? `"${data.title}" was sent to the main admin for approval.`
-      : (editing ? `Changes to "${data.title}" are saved.` : `"${data.title}" is now live for students.`));
+      : (editing
+        ? `Changes to "${data.title}" are saved.${data.notified ? ` ${data.notified} registered student${data.notified === 1 ? ' is' : 's are'} being emailed about the change.` : ''}`
+        : `"${data.title}" is now live for students.`));
     await loadAdminData();
   } catch (err) {
     errEl.textContent = "Couldn't reach the server. Please try again.";
@@ -566,18 +568,24 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+// Past events are deleted quietly; upcoming ones email the registered students
+const isOverForEmail = (evt) => {
+  const end = evt.endsAt || evt.startsAt;
+  return Boolean(end) && new Date(end).getTime() < Date.now();
+};
+
 // ---- Delete an event (the red "Delete" button on each admin event card) ----
 async function handleDeleteEvent(id) {
   const evt = findEvent(id);
   if (!evt) return;
   const taken = Number(evt.registeredCount) || 0;
-  const warning = taken ? `\n\n${taken} student${taken === 1 ? ' is' : 's are'} registered. Their registrations will be removed.` : '';
+  const warning = taken ? `\n\n${taken} student${taken === 1 ? ' is' : 's are'} registered. Their registrations will be removed${isOverForEmail(evt) ? '' : ' and they will get an email that the event is cancelled'}.` : '';
   if (!confirm(`Delete "${evt.title}"?${warning}`)) return;
   try {
     const { ok, data } = await apiFetch(`/admin/events/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!ok) return showToast(data.message || "Couldn't delete the event.", true);
     if (editingEvent && eventId(editingEvent) === id) cancelEditEvent();
-    showToast(`"${evt.title}" was deleted.`);
+    showToast(`"${evt.title}" was deleted.${data.notified ? ` ${data.notified} registered student${data.notified === 1 ? ' is' : 's are'} being emailed that it's cancelled.` : ''}`);
     await loadAdminData();
   } catch (e) {
     showToast("Couldn't reach the server. Please try again.", true);
@@ -942,7 +950,8 @@ async function handleSendUpdate(e) {
   errEl.classList.add("hidden");
   const body = {
     title: document.getElementById("updTitle").value.trim(),
-    message: document.getElementById("updMessage").value.trim()
+    message: document.getElementById("updMessage").value.trim(),
+    emailStudents: document.getElementById("updEmail").checked
   };
   const btn = document.getElementById("adminUpdateSubmit");
   btn.disabled = true;
@@ -954,7 +963,10 @@ async function handleSendUpdate(e) {
       return;
     }
     document.getElementById("adminUpdateForm").reset();
-    showToast("Update sent to all students.");
+    if (body.emailStudents && !data.emailReady) showToast("Update posted, but email isn't set up on the server, so no emails were sent.", true);
+    else showToast(data.emailed
+      ? `Update sent to all students. Emailing ${data.emailed} student${data.emailed === 1 ? '' : 's'} now.`
+      : "Update sent to all students.");
     await loadAdminData();
   } catch (err) {
     errEl.textContent = "Couldn't reach the server. Please try again.";

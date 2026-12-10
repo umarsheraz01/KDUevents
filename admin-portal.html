@@ -16,7 +16,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KDU Events Portal - Admin</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="css/portal.css?v=16">
+  <!-- installable app (PWA): manifest, icons, service worker -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0B192C">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="KDU Events">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <script src="js/pwa.js?v=1" defer></script>
+  <link rel="stylesheet" href="css/portal.css?v=17">
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body data-page="admin">
@@ -306,7 +315,7 @@
           <div class="section-title">
             <span class="sub-eyebrow">Announcements</span>
             <h2>Send updates to students</h2>
-            <p>Updates appear instantly in every student's Notifications tab.</p>
+            <p>Updates appear instantly in every student's Notifications tab, and can also be emailed.</p>
           </div>
           <div class="panel-card">
             <form id="adminUpdateForm" class="admin-form" onsubmit="handleSendUpdate(event)">
@@ -318,6 +327,12 @@
                 <label for="updMessage">Message</label>
                 <textarea id="updMessage" rows="4" maxlength="2000" required placeholder="Write the update students should see…"></textarea>
               </div>
+              <!-- Ticked: the update is also emailed to every student account -->
+              <label class="featured-toggle email-toggle span-2" for="updEmail">
+                <input type="checkbox" id="updEmail">
+                <span><strong>Also send by email</strong>
+                  <span class="optional">Every student with an account gets this update in their inbox too. Use it for important news; the free email plan allows about 300 emails a day.</span></span>
+              </label>
               <p id="adminUpdateError" class="auth-error hidden span-2" role="alert"></p>
               <div class="span-2 form-actions">
                 <button type="submit" id="adminUpdateSubmit" class="btn-primary flex-center"><i data-lucide="send"></i> <span>Send to all students</span></button>
@@ -381,6 +396,6 @@
   <script src="js/portal/core.js?v=9"></script>        <!-- settings, shared state, helpers -->
   <script src="js/portal/auth.js?v=6"></script>        <!-- sign in / sign up / session -->
   <script src="js/portal/navigation.js?v=7"></script>  <!-- sidebar, tabs, card buttons -->
-  <script src="js/portal/admin.js?v=19"></script>       <!-- admin portal + participant list -->
+  <script src="js/portal/admin.js?v=20"></script>       <!-- admin portal + participant list -->
 </body>
 </html>

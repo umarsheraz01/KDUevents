@@ -13,7 +13,9 @@
 // GET    /api/admin/events                  events for the portal: main admin all; dept head approved + own
 // POST   /api/admin/events                  create an event (department head → waits for approval)
 // DELETE /api/admin/events/:id              delete an event (dept head: only their own, not yet approved)
+//                                            upcoming event → registered students get a "cancelled" email
 // PUT    /api/admin/events/:id              edit an event (dept head: only their own, not yet approved → resubmitted)
+//                                            new date / time / venue → registered students get an email
 // POST   /api/admin/events/:id/review       approve or reject a department head's event [main admin]
 // GET    /api/admin/events/:id/attendees    PARTICIPANT LIST for one event (department, payment, check-in)
 // GET    /api/admin/payments/pending        how many receipts wait for approval, per event [main admin]
@@ -24,6 +26,7 @@
 // POST   /api/admin/registrations/:id/checkin   check a student in by hand (or undo)
 // POST   /api/admin/images                  upload an event banner
 // POST   /api/admin/announcements           send an update to all students       [main admin]
+//                                            { emailStudents: true } → also emailed to every student
 // DELETE /api/admin/announcements/:id       remove an update                     [main admin]
 // =============================================================================
 const express = require('express');
@@ -32,10 +35,12 @@ const router = express.Router();
 
 const { DEFAULT_IMAGE } = require('../lib/db');
 const { requireStaff } = require('../lib/auth');
-const { cleanText, logActivity, registrationCounts, readPassCode, UNPAID, eventsWithCounts, PUBLIC_EVENTS } = require('../lib/helpers');
+const { cleanText, logActivity, registrationCounts, readPassCode, UNPAID, eventsWithCounts, PUBLIC_EVENTS, isPublicEvent } = require('../lib/helpers');
 const { sendMail, mailerReady } = require('../lib/mailer');
 const paymentEmail = require('../lib/emails/payment-email');
 const reviewEmail = require('../lib/emails/review-email');
+const { eventChangeEmail, eventCancelledEmail, announcementEmail } = require('../lib/emails/event-update-email');
+const { emailStudents } = require('../lib/notify');
 const Receipt = require('../models/receipt');
 const Event = require('../models/event');
 const User = require('../models/user');
@@ -178,6 +183,23 @@ const creatorOf = (user) => ({ email: user.email, name: user.name, role: user.ro
 // A department head may change only their own event, and only while it is not approved
 const ownsUnapproved = (user, evt) => user.role === 'dept' && evt.createdBy && evt.createdBy.email === user.email && evt.status !== 'approved';
 
+// ---- Emails to registered students when an event changes or is cancelled ----
+// An event is over once its end (or start) time has passed: no emails for the archive
+const isOver = (evt) => {
+  const end = evt.endsAt || evt.startsAt;
+  return Boolean(end) && new Date(end).getTime() < Date.now();
+};
+const sameTime = (a, b) => (a ? new Date(a).getTime() : 0) === (b ? new Date(b).getTime() : 0);
+// What students need to know about: [{ label, from, to }]
+function eventChanges(before, evt) {
+  const changes = [];
+  // The readable date already shows the start and end time, e.g. "Dec 12, 2026, 10:00 AM – 4:00 PM"
+  if (!sameTime(before.startsAt, evt.startsAt) || !sameTime(before.endsAt, evt.endsAt)) changes.push({ label: 'Date & time', from: before.date, to: evt.date });
+  if ((before.venue || '') !== (evt.venue || '')) changes.push({ label: 'Venue', from: before.venue, to: evt.venue });
+  return changes;
+}
+const registeredStudents = (id) => User.find({ registered: String(id) }, 'name email').lean();
+
 // Events for the admin portal. Main admin: every event (also pending / rejected).
 // Department head: public events + the events they submitted (any status).
 router.get('/events', async (req, res) => {
@@ -234,6 +256,7 @@ router.put('/events/:id', async (req, res) => {
     if (fields.seats < registered) return res.status(400).json({ message: `${registered} students are already registered, so seats can't be lower than ${registered}.` });
 
     const oldImage = evt.image;
+    const before = { date: evt.date, startsAt: evt.startsAt, endsAt: evt.endsAt, venue: evt.venue };
     const { endsAt, ...rest } = fields;
     evt.set(rest);
     evt.endsAt = endsAt || undefined;
@@ -242,7 +265,16 @@ router.put('/events/:id', async (req, res) => {
     if (fields.image && fields.image !== oldImage) await deleteUploadedImage(oldImage);
 
     logActivity('event_updated', req.user, byDept ? `${req.user.name} edited and resubmitted "${evt.title}"` : `Admin edited the event "${evt.title}"`, evt._id);
-    res.json({ ...evt.toObject(), _id: String(evt._id), registeredCount: registered });
+
+    // New date, time or venue for a live, upcoming event → email everyone registered
+    let notified = 0;
+    const changes = eventChanges(before, evt);
+    if (changes.length && isPublicEvent(evt) && !isOver(evt)) {
+      const students = await registeredStudents(evt._id);
+      notified = emailStudents(students, (s) => eventChangeEmail(s.name, evt, changes), `Event change "${evt.title}"`);
+      if (notified) logActivity('event_change_emailed', req.user, `${notified} registered student${notified === 1 ? ' was' : 's were'} emailed about the change to "${evt.title}"`, evt._id);
+    }
+    res.json({ ...evt.toObject(), _id: String(evt._id), registeredCount: registered, notified });
   } catch (err) {
     console.error('Edit event error:', err.message);
     res.status(500).json({ message: 'Could not save the event.' });
@@ -255,6 +287,8 @@ router.delete('/events/:id', async (req, res) => {
     const found = await Event.findById(req.params.id).lean();
     if (!found) return res.status(404).json({ message: 'Event not found.' });
     if (req.user.role === 'dept' && !ownsUnapproved(req.user, found)) return res.status(403).json({ message: 'You can only delete your own events that are not approved yet.' });
+    // Who to tell: the students registered for a live event that hasn't happened yet
+    const tellStudents = isPublicEvent(found) && !isOver(found) ? await registeredStudents(found._id) : [];
     const evt = await Event.findByIdAndDelete(req.params.id);
     if (!evt) return res.status(404).json({ message: 'Event not found.' });
     const id = String(evt._id);
@@ -265,7 +299,9 @@ router.delete('/events/:id', async (req, res) => {
     await Registration.deleteMany({ eventId: id });
     await deleteUploadedImage(evt.image);
     logActivity('event_deleted', req.user, `${req.user.role === 'dept' ? req.user.name : 'Admin'} deleted the event "${evt.title}"`, id);
-    res.json({ message: 'Event deleted' });
+    const notified = emailStudents(tellStudents, (s) => eventCancelledEmail(s.name, found), `Event cancelled "${evt.title}"`);
+    if (notified) logActivity('event_cancel_emailed', req.user, `${notified} registered student${notified === 1 ? ' was' : 's were'} emailed that "${evt.title}" is cancelled`, id);
+    res.json({ message: 'Event deleted', notified });
   } catch (err) {
     console.error('Delete event error:', err.message);
     res.status(500).json({ message: 'Could not delete the event.' });
@@ -502,8 +538,14 @@ router.post('/announcements', mainAdminOnly, async (req, res) => {
     const message = cleanText(req.body.message, 2000);
     if (!title || !message) return res.status(400).json({ message: 'Please enter a title and a message.' });
     const a = await Announcement.create({ title, message });
-    logActivity('update_posted', req.user, `Admin sent the update "${title}" to all students`);
-    res.status(201).json(a);
+    // "Also send by email" ticked → every student account gets it in their inbox too
+    let emailed = 0;
+    if (req.body.emailStudents === true) {
+      const students = await User.find({}, 'name email').lean();
+      emailed = emailStudents(students, (s) => announcementEmail(s.name, title, message), `Update "${title}"`);
+    }
+    logActivity('update_posted', req.user, `Admin sent the update "${title}" to all students${emailed ? ` (and emailed ${emailed})` : ''}`);
+    res.status(201).json({ ...a.toObject(), emailed, emailReady: mailerReady() });
   } catch (err) {
     res.status(500).json({ message: 'Could not send the update.' });
   }

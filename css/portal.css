@@ -1352,6 +1352,8 @@ a.sidebar-brand:hover .brand-title { opacity: 0.85; }
 .featured-toggle input { width: 16px; height: 16px; margin-top: 1px; accent-color: #d97706; flex-shrink: 0; cursor: pointer; }
 .featured-toggle .optional { display: block; margin-top: 2px; }
 .featured-toggle:has(input:checked) { border-color: #f59e0b; background: #fffbeb; }
+.email-toggle input { accent-color: #2563eb; }
+.email-toggle:has(input:checked) { border-color: #3b82f6; background: #eff6ff; }
 /* Featured event spotlight (student Overview/Discover, admin Manage events) */
 .featured-spotlight {
   display: grid;

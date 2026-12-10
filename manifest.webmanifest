@@ -1,0 +1,23 @@
+{
+  "id": "./student-portal.html",
+  "name": "KDU Events",
+  "short_name": "KDU Events",
+  "description": "Kyungdong University events: browse, register, and show your QR event pass at the door.",
+  "start_url": "./student-portal.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B192C",
+  "theme_color": "#0B192C",
+  "lang": "en",
+  "categories": ["education", "events"],
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "My Portal", "short_name": "Portal", "url": "./student-portal.html", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Browse Events", "short_name": "Events", "url": "./events.html", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
